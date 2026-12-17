@@ -917,6 +917,108 @@ band at T), and no other program more than five times. The adjudicator reads
 files each group carried and drew is in the manifest and stays out of this section while
 the slice is under adjudication.
 
+**The gold verdicts of `forced-c`: closed 2026-12-01, the reading fixed before the join.**
+The 200 files were analysed statically between 2026-11-23 and 2026-11-28 under the
+conventions of [03 § How the gold slice is adjudicated](./03-labels.md#how-the-gold-slice-is-adjudicated):
+one verdict for each group of files that are the same program, with a check of every
+member's own bytes, and one verdict per file elsewhere. 123 rows carry a written case for
+another label. Kyle Buchmiller reviewed those and signed the table off as recorded on
+2026-12-01: 77 `malicious`, 69 `unwanted`, 35 `undecidable`, 19 `benign`. 34 of the
+`undecidable` files cannot start and carry a label by content beside the verdict. The
+reading of stage 07c ([04 § Stage contracts](./04-pipeline.md#stage-contracts),
+[05 § Reading the gold slice](./05-evaluation.md#reading-the-gold-slice)) was written the
+same day, before a verdict was joined to a group or a label. The program table the stage
+is given is the one the by-program readings above used: largest section and size, joined
+by fuzzy hash within 30, built outside the pipeline. One check is still open and would be
+a dated revision: whether Windows loads the five files of one infector family whose header
+claims an image larger than their sections.
+
+**The gold reading of `forced-c`, 2026-12-02: the provisional negative is not benign, and
+the models' lead does not survive adjudicated labels.** Stage 07c read the closed verdicts
+(`reports/gold.{txt,json}`, `gold_scores.parquet`). The 200 files are 66 programs, and
+4,167 of the 9,447 fitted rows share a program with a gold file and are held out with it.
+Every number below is reweighted by `1/π`; the two brackets are the 95% interval by file
+and by whole program.
+
+1. *The cheap label against gold.* Of the 100 files whose detections accrued, 36 are
+   `malicious`, 45 `unwanted`, 19 `undecidable` and none `benign`: `malicious` 0.368
+   [0.260, 0.473] [0.111, 0.710], and `benign` 0.000 with the exact bound [0, 0.045]
+   [0, 0.142]. Of the 100 that stayed contested, the provisional negatives, 41 are
+   `malicious`, 24 `unwanted`, 16 `undecidable` and 19 `benign`: `malicious` 0.431
+   [0.328, 0.531] [0.228, 0.647], `benign` 0.168 [0.098, 0.245] [0.036, 0.355]. Read the
+   other way, 0.850 [0.793, 0.895] [0.644, 0.962] of the band's `malicious` files carry
+   the provisional negative.
+2. *The band's make-up*, over the 4,398 of the band's 4,711 files that the two groups
+   hold: `malicious` 0.420 [0.336, 0.508] [0.254, 0.617], `unwanted` 0.274 [0.202, 0.349]
+   [0.115, 0.472], `undecidable` 0.167 [0.104, 0.234] [0.033, 0.332], `benign` 0.139
+   [0.082, 0.203] [0.029, 0.312].
+3. *The scorers against gold*, 77 `malicious` files in 31 programs against 19 `benign` in
+   9. The count 0.701 [0.568, 0.814] [0.442, 0.843]. The incumbent 0.563 [0.413, 0.702]
+   [0.261, 0.748]. (b) 0.331 over the repeats (0.318 to 0.337), on its mean rank 0.333
+   [0.215, 0.472] [0.165, 0.565]. (c) 0.436 (0.388 to 0.514), on its mean rank 0.439
+   [0.308, 0.586] [0.263, 0.730]. The gap over the count: the incumbent −0.138
+   [−0.242, −0.046] [−0.328, −0.032], (b) −0.368 [−0.499, −0.223] [−0.547, −0.062], (c)
+   −0.262 [−0.407, −0.099] [−0.461, +0.105].
+
+The primary reading leaves the 104 `unwanted` and `undecidable` files out. The four side
+readings fixed with the stage put them back in turn, and in none does a model lead the
+count by more than its interval. Both models read below the count in `by_content`,
+`unwanted_with_benign` and `unwanted_with_malicious`, and (b)'s gap excludes zero by
+program in the first and the last. In `malicious_vs_unwanted` no scorer separates the two
+classes: the count 0.430, the incumbent 0.322, (b) 0.481, (c) 0.399. There (b) reads 0.053
+above the count, [−0.079, +0.177] [−0.177, +0.327].
+
+**What it says.** Growth in detections means "not benign" and little more: no benign file
+accrued, and fewer than two in five of the accrued files are `malicious`. No growth does
+not mean benign: about one provisional negative in six is. Estimand §8's proceed condition
+was met on the cheap label (above) and is not met on adjudicated labels. Neither model
+beats the count there, and neither does the incumbent.
+
+**What it rests on.** The same scores separate the draw's two groups on these 200 files at
+0.841 for (b) and 0.913 for (c), so the models do what the cheap label taught them. Every
+benign file and 0.850 of the malicious weight lie in the stayed group, and inside it alone
+the count reads 0.673, the incumbent 0.505, (b) 0.251 and (c) 0.350. The size of the
+models' deficit rests on three large programs, two `malicious` ones whose detections never
+grew and one `benign` one. Without them the count reads 0.682, (b) 0.474 and (c) 0.646;
+with one vote per program, 0.608, 0.412 and 0.595. So what holds under every reading is
+that the lead is gone, and what holds for (b) alone is that it trails the count. (c)'s
+number also moves with the fold seed, 0.406 to 0.437 over six other sets of five repeats,
+and the ends of every interval move by about 0.01 from one resampling seed to the next.
+
+**Side readings dated 2026-12-02, thought of after the first look** (scratch
+`gold_c_verdicts/posthoc_side_readings.py`; they decide nothing):
+
+- *The scans hold more than the rule keeps.* The count at the later scan separates
+  adjudicated `malicious` from `benign` at 0.882 [0.796, 0.946] [0.713, 0.948], against
+  the count at T's 0.701: a gain of +0.181 [+0.092, +0.278] [+0.070, +0.346]. The change
+  between the scans alone reads 0.753. 18 of the 19 benign files held or lost engines; 54
+  of the 77 malicious files gained at least one, and 35 that gained one or none were filed
+  as provisional negatives. The rule's cut, a gain of about two engines, discards movement
+  that points the right way.
+- *Each program counted once,* 15 of the 24 programs on the accrued side are `malicious`
+  and 19 of the 48 on the stayed side. No benign program accrued.
+- *Two programs hold 72 of the 100 accrued files,* 0.706 of that side reweighted: one is
+  `unwanted`, and 16 of the other's 37 copies cannot start.
+- *The engine the label trusts least.* Among the engines that flag a fifth or more of the
+  band's trainable files, one is followed by the cheap label's `malicious` for 0.031 of
+  the files it flags, against 0.166 for the band. It flags 42 gold files in 25 programs:
+  26 `malicious`, 12 `unwanted`, 2 `undecidable`, 2 `benign`. Convergence counts an engine
+  that is right before the others as an engine that is wrong.
+- *With the 34 files that cannot start labelled by their content,* the band reads
+  `malicious` 0.555, `unwanted` 0.277, `benign` 0.167, and the two groups 0.512 and 0.564
+  `malicious`.
+
+**Checked.** Two independent recomputations. One rebuilt all 135 printed numbers from the
+draw, the verdict table and the scores, reproduced the refit and every interval from the
+stage's own random stream, and replayed the seeded draw and its weights. The other refit
+the models under eight hold-out designs (every gold program left out at once, and group
+folds of other sizes and seeds) and scored the frozen stage-07 models on the gold files
+outside their training rows. Both confirm the numbers and their direction. The first found
+that a percentile interval gives a cell with no file zero width; the stage prints the exact
+bound there since its third run, which changed no other number. The access log holds four
+lines: three runs of the stage (the second added the per-file table, the third the exact
+bound) and one for the side readings and the recomputations.
+
 ## The injection arm (`pipeline/00c_inject_known_good.py`)
 
 Decision [0015](../decisions/0015-injection-arm-from-the-index-authenticode-and-virustotal.md).

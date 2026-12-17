@@ -36,6 +36,32 @@ Treat any code outside stage 09 that reads the test split as a bug.
 Note that stage 08 (calibrate) deliberately fits on **validate**, not test — a stage that
 both fits and measures cannot honour the rule above.
 
+## Reading the gold slice
+
+The gold slice measures how wrong the cheap label is
+([`03-labels.md`](./03-labels.md#why-the-gold-slice-matters-more-than-its-size-suggests)).
+Stage 07c reads it, under rules that are fixed before a verdict is first joined to anything
+the pipeline holds:
+
+- **The verdicts close first.** The adjudicator signs the table off and stage 03c imports
+  it. After that a verdict changes only through a dated revision recorded with the run.
+- **The numbers are named in advance.** The three numbers, their weights, their error bars
+  and the side readings are the stage's contract
+  ([`04-pipeline.md`](./04-pipeline.md#stage-contracts), 07c). A reading thought of after
+  the first look is added as a dated side reading and never replaces one of the three.
+- **Two kinds of error bar.** Files resampled within their group answer for the files of
+  this window. Whole programs resampled answer for programs not seen, and that interval is
+  the one to quote when the result is carried to another window: copies of one program
+  share a verdict, so they are one observation there.
+- **What it supports.** The cheap label's error in each group and the band's make-up are
+  shares estimated from 100 files a group. The AUC against gold rests on its smaller class,
+  the adjudicated `benign` files, and its interval is the finding: it can show whether a
+  lead over the count survives adjudicated labels, not rank two models.
+- **What it does not.** A calibration curve. Two hundred files, of which only the
+  `malicious` and `benign` ones enter, cannot fill the bins of one, so stage 08 stays
+  provisional until a larger adjudicated set exists.
+- **Every look is logged** to `reports/gold_access.log`, as the test split's are.
+
 ## What to produce
 
 | Output | Answers | How to read it |

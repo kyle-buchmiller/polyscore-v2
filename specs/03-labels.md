@@ -190,3 +190,43 @@ they are the only thing that can ever validate a calibration curve.
 Draw at random. Adjudicating the files the model found interesting teaches you only
 about the region the model already believed in — that is verification bias, and it is
 how a system becomes confident about what it already thought.
+
+## How the gold slice is adjudicated
+
+The rubric is estimand §3's sentence and the four labels with their worked edges. The
+conventions below are how the adjudication of run `forced-c`'s slice applied it. They are
+written here so that a later slice is judged the same way and a convention can be
+overruled in one place.
+
+- **The file's own content.** The verdict is about what these bytes do when they run the
+  way they are meant to run. The campaign, the publisher's reputation and what scanners
+  call the file are context, never evidence.
+- **The consent test separates `malicious` from `unwanted`.** Hidden or deceptive
+  behaviour that serves someone else is `malicious`. A tool its owner runs knowingly for
+  their own ends, with nothing hidden inside, is `unwanted`: a game cheat, a crack, a
+  bundler with a visible offer. The same tool with a hidden payload is `malicious`.
+- **An infected or modified legitimate program** is judged by the added code, which is
+  what runs.
+- **A loader or dropper** is followed as far as the bytes allow and judged by what ends up
+  running. Where the payload is not in the file, a file whose evident purpose is to fetch
+  or decrypt and run code covertly is `malicious` as a loader.
+- **An intact file that needs a companion** is judged by what it is built to do, on either
+  side: a signed launcher that needs its product beside it is `benign`, a side-loading
+  loader whose payload file is missing is `malicious`.
+- **A file that cannot start is `undecidable`,** in the rubric's own words, when its
+  header does not load: a piece cut out of a larger file, a truncated or overwritten
+  program. That it cannot start is shown from the header, not assumed. The report still
+  says what the content is, so the label by content is kept beside the verdict.
+- **A memory image** that slipped past the byte rules is judged by the program it
+  pictures.
+- **`undecidable` is a finding.** It is used when no label is more likely than not after
+  the analysis is done, and the report says what is missing.
+- **Copies share a verdict.** Files that are the same program get one analysis and one
+  verdict, and each copy's own bytes are checked against it. Files that share only a stock
+  stub, or only a symptom, are judged one by one.
+
+The analyses are static: no sample is executed. Each verdict carries a confidence and a
+report that names the convention that carried it, argues the nearest other label and says
+what evidence would change it. The adjudicator of record reviews the rows that carry a
+written case for another label and signs the table off, and stage 03c imports it
+([`04-pipeline.md`](./04-pipeline.md#stage-contracts)).

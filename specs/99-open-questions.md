@@ -16,9 +16,11 @@ this file is what blocks us now.
 - **Gold slice ownership.** Who adjudicates the 200 files, against what written rubric,
   and where do the labels live? Nothing in this repo produces grade-3 labels today. **Partly
   decided 2026-11-12:** Kyle Buchmiller leads the adjudication; the 200 are drawn
-  (`03b_gold_draw.py`, [12 § Forced rescans](./12-api-slice-pilot.md)). Still open: the
-  written rubric beyond estimand §3's one sentence, the import that writes the verdicts
-  back as grade-3 rows, and a second adjudicator for the inter-analyst agreement below.
+  (`03b_gold_draw.py`, [12 § Forced rescans](./12-api-slice-pilot.md)). **Answered
+  2026-12-01:** the conventions that apply the rubric are written
+  ([03 § How the gold slice is adjudicated](./03-labels.md#how-the-gold-slice-is-adjudicated)),
+  stage 03c imports the signed-off table as grade-3 rows, and stage 07c reads it. Still
+  open: a second adjudicator for the inter-analyst agreement below.
 - **Engine clustering.** The label rules require counting *independent clusters*, not
   engines. The similarity work exists in `polyscore-pipeline` but is orphaned; it needs
   porting or replacing.
@@ -186,7 +188,45 @@ only access.
   count reads 0.577 in the contested band on train + validate and the models 0.73 on
   validate; the noise band measured the same day (5 × 5 family-grouped folds) puts the
   model's lead at +0.12 for (b) and +0.28 for (c) with the worst repeat still ahead, so
-  §8's proceed condition holds. The panel confirms the provisional negatives.
+  §8's proceed condition holds. The panel confirms the provisional negatives. **Read
+  against gold 2026-12-02:** it holds on the cheap label only, and the provisional
+  negatives are mostly not benign (the next item).
+- **The cheap label of the contested band does not stand for malice (read against gold
+  2026-12-02, [12 § Runs](./12-api-slice-pilot.md#runs)).** A file whose detections grew
+  is never `benign` in the gold slice and `malicious` for fewer than two in five; a
+  provisional negative is `benign` for about one in six and `malicious` for more than two
+  in five, and 0.85 of the band's `malicious` files carry it. On adjudicated labels
+  neither model beats the count, so §8's proceed condition is not met there. Open, in
+  order of cost: a rule that keeps more of what the two scans hold (the count at the later
+  scan reads 0.88 against gold where the count at T reads 0.70, a side reading found after
+  the first look); a provisional negative that is left unlabelled rather than trained as
+  `benign`; the T+90 and T+180 panel; a second kind of evidence at grade 2. Whatever is
+  chosen is written down before it is scored, and it is scored on gold files that have not
+  been looked at: the 200 have. A new draw is cheapest before 2026-12-07, when the
+  window's first files leave the frame.
+- **What the score says about an `unwanted` file.** 0.274 of the contested band is
+  `unwanted` by the gold slice, and no scorer separates `unwanted` from `malicious` there
+  (the count 0.430, the incumbent 0.322, (b) 0.483, (c) 0.398). Estimand §3 reports the
+  class as a rate and trains on neither side of it. At this rate the choice between
+  scoring it as `malicious`, as `benign`, or as a class of its own decides what the score
+  means in the band.
+- **Files that cannot start.** 34 of the 200 gold files, 0.167 of the band, are pieces cut
+  from larger files or truncated programs, `undecidable` by the rubric. The byte reader
+  calls 30 of them undecided and keeps them, so they train today under the cheap label.
+  Open: whether the frame keeps them, and which label they carry if it does.
+- **Files or programs as the unit.** Two programs hold 72 of the 100 gold files whose
+  detections grew, and three programs carry the size of the models' deficit against gold.
+  Counting files lets a few bulk programs define the label and the metric. The
+  program-level numbers are in [12 § Runs](./12-api-slice-pilot.md#runs); the unit of the
+  wider-window run is not decided.
+- **The program key of the gold reading.** Stage 07c is given its program table
+  (`--programs`), built outside the pipeline. The table and the header build id do not
+  recognise every copy: five adjudicated programs span two to six keys each, so a copy of
+  theirs that is not a gold file is not held out with them. Dropping every row that shares
+  a family string with a gold file leaves the direction unchanged. Three guards are also
+  owed and change nothing today: the header ids are read last line wins with no check of
+  the reader's version, the labels are not checked against the hash the draw recorded, and
+  (c)'s fold-seed spread is printed but is in no interval.
 - **A one-month window has no temporal test fold.** SS5's 30-day gap pushes
   `test_not_before` past the window's end (1,671 rows dropped in the gap, test n = 0); only
   the random grouped split has one. Either the frame spans three months or more (an earlier
@@ -204,9 +244,10 @@ only access.
   slice are memory images by their bytes and are out of the training population; 60 remain.
   Answered 2026-11-23 (Kyle): the slice is topped up from `forced-c`'s contested band, the
   60 kept and 140 drawn with no rescan ([12 § Runs](./12-api-slice-pilot.md#runs)), and the
-  memory images are not adjudicated. Open: how copies are judged. The 200 files are 105
-  programs and two programs hold 61 of them. Proposed: one verdict per program, each copy
-  checked against it byte for byte.
+  memory images are not adjudicated. How copies are judged, answered 2026-12-01: one
+  verdict per program, each copy's own bytes checked against it
+  ([03 § How the gold slice is adjudicated](./03-labels.md#how-the-gold-slice-is-adjudicated)).
+  By the adjudicator's groups and the program keys together the 200 files are 66 programs.
 - **What the byte rule cannot see.** A capture taken before the loader ran and written back
   into file layout at its link-time base has every field a file as built has, and so has a
   managed assembly rebuilt into file layout. 524 of `forced-c`'s 9,500 files show no

@@ -41,11 +41,13 @@ types and will not silently turn a hash into a number.
 | `02_compose.py` | base (+ one run's cohort) | `data/reports/composition_<window>[_<run_id>].txt` | pandas |
 | `03_label.py` | run cohort + the base's assertions | `data/runs/<run_id>/labels.parquet`, `labels.report.txt` | pandas |
 | `03b_gold_draw.py` | run cohort + labels; with `--continues`, the earlier run's and its gold draw | `data/gold/<run_id>/draw.parquet` (+ manifest), `review.csv`, `hashes.txt`; with `--continues`, `new_hashes.txt` | pandas |
+| `03c_gold_import.py` | the adjudicator's verdict table + the gold draw's sheet | `data/gold/<run_id>/verdicts.parquet` (+ manifest) | pandas |
 | `04_features.py` | run cohort + assertions (+ optional static block) | `data/runs/<run_id>/features.parquet` (manifest carries the column groups) | pandas, numpy |
 | `05_split.py` | features + labels | `data/runs/<run_id>/splits/{train,validate,test}.parquet` (+ `*_random.parquet`), `splits.manifest.json` | pandas |
 | `06_baselines.py` | splits (not test) | `data/runs/<run_id>/reports/baselines.txt` (+ `.json`) | scikit-learn |
 | `07_train.py` | train + validate (+ random) | `data/runs/<run_id>/models/{a,b,c,b_random,b_verdicts}.joblib`, `models.manifest.json` | scikit-learn, lightgbm |
 | `07b_noise_band.py` | features + labels (minus the test fold's rows) + 07's parameters | `data/runs/<run_id>/reports/noise_band.txt` (+ `.json`) | scikit-learn, lightgbm |
+| `07c_gold.py` | the gold draw + its verdicts, features + labels, 07's parameters (+ a program table, 00b's `bytes.jsonl`) | `data/runs/<run_id>/reports/gold.txt` (+ `.json`), `gold_scores.parquet`, `gold_access.log` | scikit-learn, lightgbm |
 | `08_calibrate.py` | validate + models | `data/runs/<run_id>/models/calibrator_<key>.joblib`, `combiner.json`, `calibration.manifest.json` | scikit-learn |
 | `09_evaluate.py` | models + calibrators + combiner + **test** | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log` | scikit-learn, matplotlib |
 
@@ -232,7 +234,7 @@ R3's rule is that an unrecorded one cannot be added later. Two outputs, kept apa
 purpose: `draw.parquet` holds the group, the cheap label and the movement, for the import
 step; `review.csv` is the adjudicator's sheet — hash, portal link, empty verdict columns,
 shuffled, no group — so the judgement is blind to what the pipeline thinks. The verdicts
-come back as grade-3 rows beside the grade-1 ones; the import step is the next change.
+come back as grade-3 rows beside the grade-1 ones, through stage 03c.
 
 **A gold slice is topped up, not redrawn.** When files of a slice leave the frame,
 `03b --continues <run>` under the next run keeps the files of that run's slice that are
@@ -250,6 +252,19 @@ sheet holds all the files, reshuffled. Only a plain draw is continued, and only 
 earlier run's labels are the ones its draw read: the earlier pools are rebuilt from them
 and checked against the sizes that draw recorded. The draw itself is
 `src/polyscore_v2/gold.py`.
+
+**03c · gold import.** The adjudicator's table becomes grade-3 rows. The stage reads a
+tab-separated table with one row per file of the sheet (`n`, `sha256`, `group`, `verdict`,
+`confidence`; the adjudicator's notes are not kept) and refuses it unless it holds every
+file of `hashes.txt` once and no other, each on the line number the sheet gave it, with a
+verdict among the four labels. `--content` names a second table (`n`, `label`) for files
+recorded `undecidable` because they cannot start: the label their content would carry,
+kept beside the verdict as `label_by_content` for a side reading and equal to the verdict
+on every other row. Output: `verdicts.parquet` with the label, grade 3, the confidence, the
+adjudicator's group and, in the manifest, the hash of the table it read and who signed it
+off (`--signed-off`). A group names a program: `A (first form)` and `A (second form)` are
+program `A`, and a row whose group begins with `single` stands alone. The table stays under `data/`, as
+every list of sample hashes does. The checks are `src/polyscore_v2/gold.py`.
 
 **04 · features.** Build the ~120 numeric columns from [`02-data.md`](./02-data.md).
 The engine-verdict columns pivot from the base's assertions Parquet. The PE static block
@@ -375,6 +390,51 @@ is wider than its own min..max across repeats and its worst repeat still beats t
 than its cohort runs the designed form instead; this stage is its stand-in and says so in
 its header.
 
+**07c · gold.** The cheap label and the scorers, read against the adjudicated verdicts of
+the gold slice. The rules of the reading are [`05-evaluation.md`](./05-evaluation.md)
+§ Reading the gold slice; this is what the stage computes. Three numbers, each raw on the
+slice and reweighted by `1/π` with the draw's recorded `pi_overall`:
+
+1. **The cheap label against gold.** Within each group of the draw, the files whose
+   detections accrued and the files that stayed contested, the share of each of the four
+   verdicts.
+2. **The band's make-up.** The share of each verdict over both groups together, which is
+   the part of the band at T the draw speaks for. How many of the band's files lie outside
+   both groups is printed beside it.
+3. **The scorers against gold.** ROC-AUC of the count at T, the incumbent PolyScore, (b)
+   and (c), with adjudicated `malicious` as the positive class and adjudicated `benign` as
+   the negative. `unwanted` and `undecidable` rows are left out, as estimand §3 has it.
+   (b) and (c) are refit as in 07b: `stability_runs` repeats of a label-stratified K-fold
+   over every trainable row outside the test fold, 07's parameters, the cheap label as the
+   target, and every gold file scored out of fold.
+
+The folds keep a **program** whole, so no gold file is scored by a model that trained on a
+copy of it. Files are one program when they share the program key the run was given
+(`--programs`, a table of `sha256` and `program`), the byte reader's header build id (00b's
+`bytes.jsonl`), or, among the gold files, the adjudicator's group. The family string is not
+in that union: joined to the other keys it chains half the cohort into one group.
+
+Error bars are 95% percentile intervals over 2,000 bootstrap resamples, drawn two ways:
+files resampled within their group, which speaks for the files of this window, and whole
+programs resampled, which speaks for programs not seen. The same union defines a program
+here. A model's number is its mean over the repeats; its interval and its gaps over the
+count and the incumbent are taken on the mean of its out-of-fold ranks, whose own AUC is
+printed beside them.
+
+A cell that holds no file cannot gain one in a resample, so a percentile interval of its
+share would have no width. Its interval is the exact bound instead: from zero to the
+largest share that would still show none of the group's units 2.5% of the time, the units
+being the group's files at their effective number under the weights, or its programs. The
+same cell read the other way has no interval, and the report prints `n/a` for it.
+
+Four side readings are fixed with the stage and decide nothing: the files that cannot
+start labelled by their content (`label_by_content`), `unwanted` counted with `benign`,
+`unwanted` counted with `malicious`, and `malicious` against `unwanted` alone.
+
+Every run appends a line to `reports/gold_access.log`, and the report prints the count
+once it passes two. `gold_scores.parquet` holds one row per gold file, with its group,
+verdict, program, weight and scores, so that every number of the report can be recomputed.
+
 **08 · calibrate.** Fit two artefacts on **held-out** data — and on the **§1 subset of
 it**, reweighted by `1/π_i`, never the full training frame. Stage 01 drew broadly per §10;
 this is the stage that narrows back, and it is the line that keeps feeds out of the base
@@ -413,4 +473,5 @@ after the model, calibrator and combiner are all frozen — see
 `BASELINES_FLAGS`, `CALIBRATE_FLAGS` and `OVERWRITE` carry the flags the stages explain.
 Measured 2026-10-06: a second run id from the same base reproduces the first byte for
 byte, which is the §11 determinism check through the other front door. The README's
-*Running the pipeline* has the variable table.
+*Running the pipeline* has the variable table. `make gold-import` and `make gold` are run by
+hand once the adjudicator has closed the verdict table, and are not part of `make all`.
