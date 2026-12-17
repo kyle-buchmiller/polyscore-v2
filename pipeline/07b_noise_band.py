@@ -35,49 +35,19 @@ import math
 
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedGroupKFold
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
 
 from polyscore_v2.config import settings
 from polyscore_v2.io import read_snapshot
 from polyscore_v2.labels import BANDS_AT_T, GATED_BANDS, Label
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.metrics import auc, fmt
-from polyscore_v2.modelling import design, raw_score
+from polyscore_v2.modelling import REFIT, oof_scores
 from polyscore_v2.runs import load_run, read_manifest
 from polyscore_v2.splits import grouping_key
 
 log = configure()
-MODELS = ("b", "c")
+MODELS = REFIT
 SCORERS = ("count", *MODELS)
-
-
-def fit_b(train: pd.DataFrame, columns: list[str], C: float):
-    m = make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=5000))
-    return m.fit(design(train, columns, impute=True), train["y"].to_numpy())
-
-
-def fit_c(train: pd.DataFrame, columns: list[str], params: dict, seed: int):
-    import lightgbm as lgb
-    p = {**params, "random_state": seed}
-    return lgb.LGBMClassifier(**p).fit(design(train, columns, impute=False), train["y"].to_numpy())
-
-
-def oof_scores(df: pd.DataFrame, columns: list[str], params_b: dict, params_c: dict, *,
-               n_splits: int, seed: int) -> tuple[dict[str, np.ndarray], np.ndarray]:
-    """Out-of-fold raw scores for (b) and (c), and each row's fold."""
-    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
-    y, groups = df["y"].to_numpy(), df["group"].to_numpy()
-    out = {m: np.full(len(df), np.nan) for m in MODELS}
-    fold = np.full(len(df), -1)
-    for k, (tr, te) in enumerate(cv.split(df, y, groups)):
-        a, b = df.iloc[tr], df.iloc[te]
-        out["b"][te] = raw_score(fit_b(a, columns, params_b["C"]), design(b, columns, impute=True))
-        out["c"][te] = raw_score(fit_c(a, columns, params_c, seed), design(b, columns, impute=False))
-        fold[te] = k
-    return out, fold
 
 
 def stats(values) -> dict:
@@ -106,7 +76,8 @@ def main() -> None:
     features, fm = read_snapshot(run.dir / "features.parquet")
     labels, _ = read_snapshot(run.dir / "labels.parquet")
     columns = fm["groups"]["features_new"]
-    fitted = read_manifest(run.dir / "models" / "models")["models"]
+    trained = read_manifest(run.dir / "models" / "models")
+    fitted, scheme = trained["models"], trained.get("band_weights", {}).get("scheme", "none")
     params_b, params_c = fitted["b"]["params"], fitted["c"]["params"]
 
     df = features.merge(labels[["sha256", "label", "trainable", "band_t"]], on="sha256")
@@ -135,7 +106,8 @@ def main() -> None:
     oof = {m: [] for m in MODELS}
     for r in range(a.repeats):
         seed = settings.random_seed + r
-        scores, fold = oof_scores(df, columns, params_b, params_c, n_splits=a.folds, seed=seed)
+        scores, fold = oof_scores(df, columns, params_b, params_c, n_splits=a.folds, seed=seed,
+                                  band_weights=scheme)
         scores["count"] = count
         for m in MODELS:
             oof[m].append(scores[m])
@@ -151,11 +123,12 @@ def main() -> None:
     out = {"stage": "07b_noise_band", "run_id": run.run_id, "written_at": dt.datetime.now(dt.UTC).isoformat(),
            "repeats": a.repeats, "folds": a.folds, "rows": int(len(df)), "test_rows_left_out": n_test,
            "groups": int(df["group"].nunique()), "params": {"b": params_b, "c": params_c},
+           "band_weights": scheme,
            "per_band": {}, "clears": {}, "agreement": {}}
     lines = [f"noise band -- run {run.run_id}: {a.repeats} repeats x {a.folds} folds, family-grouped and "
              f"label-stratified, over {len(df)} trainable rows in {out['groups']} groups outside the test "
              f"fold ({n_test} test rows left out); (b) C={params_b['C']}, (c) {params_c.get('num_leaves')} "
-             f"leaves x {params_c.get('n_estimators')} trees, refit per fold",
+             f"leaves x {params_c.get('n_estimators')} trees, refit per fold, band weights {scheme}",
              "read per band at T on the out-of-fold scores. A model clears the band when its mean gap over "
              "the count is wider than its own min..max across repeats and its worst repeat still beats "
              "the count.", "",

@@ -1,4 +1,4 @@
-"""The model side of stages 06-09: the design matrix and the raw score.
+"""The model side of stages 06-09: the design matrix, the raw score and the out-of-fold refit.
 
 Metrics live in metrics.py; this module is what turns a frame into model input and a
 model into a score, and nothing else.
@@ -9,7 +9,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from .config import STRATUM_TARGETS
 from .features import BOOKKEEPING_NOT_FEATURES, FORBIDDEN_AS_FEATURES
+
+#: The models refit per fold: (b) logistic regression and (c) LightGBM, on the two-column encoding.
+REFIT = ("b", "c")
+
+#: What a fit may be weighted by. see specs/13-rescan-pool.md § The cohort
+BAND_WEIGHTS = ("none", "design")
 
 
 def design(df: pd.DataFrame, columns: list[str], *, impute: bool) -> pd.DataFrame:
@@ -29,3 +36,65 @@ def raw_score(model, X: pd.DataFrame) -> np.ndarray:
     if hasattr(model, "decision_function"):
         return np.asarray(model.decision_function(X), dtype="float64")
     return np.asarray(model.predict(X, raw_score=True), dtype="float64")
+
+
+def training_weights(rows: pd.DataFrame, scheme: str) -> np.ndarray | None:
+    """A weight per row for a fit, from the row's band (`stratum`); None when every row
+    counts once.
+
+    `design` makes each band's rows together count for the band's estimand-SS9 share,
+    renormalised over the bands present, as if the rows had been drawn at those shares.
+    The weights average one. see specs/13-rescan-pool.md § The cohort
+    """
+    if scheme == "none":
+        return None
+    if scheme != "design":
+        raise ValueError(f"band weights are one of {BAND_WEIGHTS}, not {scheme!r}")
+    counts = rows["stratum"].value_counts(dropna=False)
+    unknown = sorted(str(b) for b in counts.index if b not in STRATUM_TARGETS)
+    if unknown:
+        raise ValueError(f"no SS9 share for the bands {unknown}")
+    held = sum(STRATUM_TARGETS[b] for b in counts.index)
+    per_band = {b: (STRATUM_TARGETS[b] / held) / (n / len(rows)) for b, n in counts.items()}
+    return rows["stratum"].map(per_band).to_numpy(dtype="float64")
+
+
+def fit_b(train: pd.DataFrame, columns: list[str], C: float, weights: np.ndarray | None = None):
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    # Standardised: the bid columns sit near 1e15 NCT base units beside 0/1 indicators,
+    # and an unscaled L2 fit over them collapses every coefficient toward zero.
+    m = make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=5000))  # no class_weight
+    X, y = design(train, columns, impute=True), train["y"].to_numpy()
+    if weights is None:
+        return m.fit(X, y)
+    return m.fit(X, y, standardscaler__sample_weight=weights, logisticregression__sample_weight=weights)
+
+
+def fit_c(train: pd.DataFrame, columns: list[str], params: dict, seed: int,
+          weights: np.ndarray | None = None):
+    import lightgbm as lgb
+    p = {**params, "random_state": seed}
+    return lgb.LGBMClassifier(**p).fit(design(train, columns, impute=False), train["y"].to_numpy(),
+                                       sample_weight=weights)
+
+
+def oof_scores(df: pd.DataFrame, columns: list[str], params_b: dict, params_c: dict, *,
+               n_splits: int, seed: int,
+               band_weights: str = "none") -> tuple[dict[str, np.ndarray], np.ndarray]:
+    """Out-of-fold raw scores for (b) and (c), and each row's fold. Folds keep a `group` whole
+    and are stratified on `y`. `band_weights` is the scheme stage 07 fitted with: each refit
+    weights its own training rows the same way."""
+    from sklearn.model_selection import StratifiedGroupKFold
+    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    y, groups = df["y"].to_numpy(), df["group"].to_numpy()
+    out = {m: np.full(len(df), np.nan) for m in REFIT}
+    fold = np.full(len(df), -1)
+    for k, (tr, te) in enumerate(cv.split(df, y, groups)):
+        a, b = df.iloc[tr], df.iloc[te]
+        w = training_weights(a, band_weights)
+        out["b"][te] = raw_score(fit_b(a, columns, params_b["C"], w), design(b, columns, impute=True))
+        out["c"][te] = raw_score(fit_c(a, columns, params_c, seed, w), design(b, columns, impute=False))
+        fold[te] = k
+    return out, fold

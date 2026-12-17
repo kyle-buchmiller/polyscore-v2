@@ -15,7 +15,8 @@ over-weighted by design (specs/03-labels.md).
 
 No waiting: the training arm's label scan already happened (decision 0010).
 
-Reads : data/runs/<run_id>/cohort.parquet + the base it names (+ .assertions.parquet)
+Reads : data/runs/<run_id>/cohort.parquet + the base it names (+ .assertions.parquet,
+        a piece at a time)
 Writes: data/runs/<run_id>/labels.parquet (+ manifest), labels.report.txt
 
 Contract: specs/04-pipeline.md (03 · label), specs/03-labels.md.
@@ -41,10 +42,9 @@ from polyscore_v2.labels import (
     POSITIVE,
     PROVISIONAL_REASONS,
     RATE_REPORTED,
-    Grade,
     Label,
     assert_pilot_labels,
-    label_by_movement,
+    label_rows,
 )
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.runs import fresh, load_run
@@ -90,17 +90,7 @@ def main() -> None:
     run = load_run()
     out = fresh(run.dir / "labels.parquet", a.overwrite)
 
-    hist = run.assertions[run.assertions["sha256"].isin(run.cohort["sha256"])]
-    by_sha = {sha: h for sha, h in hist.groupby("sha256")}
-    rows = []
-    for sha in run.cohort["sha256"]:
-        h = by_sha.get(sha)
-        if h is None or not (h["scan_role"] == "label").any():
-            rows.append({"sha256": sha, "label": str(Label.UNDECIDABLE), "grade": int(Grade.TIME_SEPARATED),
-                         "reason": "no_label_scan_assertions"})
-            continue
-        r = label_by_movement(h)
-        rows.append({"sha256": sha, "label": str(r.label), "grade": int(r.grade), "reason": r.reason, **r.evidence})
+    rows = label_rows(run.cohort["sha256"], run.assertion_pieces())
     labels = pd.DataFrame(rows).merge(
         run.cohort[["sha256", "label_gap", "stratum", "pi", "provenance"]], on="sha256", how="left")
     labels["source"] = "label_scan"

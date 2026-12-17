@@ -1,18 +1,26 @@
-"""The gold slice's draw: files of one band at T, at random, in two groups by the cheap label.
+"""The gold slice: its draw, the adjudicator's verdicts, and the shares and intervals read from them.
 
-A slice can continue an earlier one: the earlier files that are still eligible stay, and each
-group is filled back up at random. see specs/04-pipeline.md § Stage contracts
+The draw takes files of one band at T, at random, in two groups by the cheap label. A slice can
+continue an earlier one: the earlier files that are still eligible stay, and each group is
+filled back up at random. see specs/04-pipeline.md § Stage contracts
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
-from polyscore_v2.labels import Label
+from polyscore_v2.labels import Grade, Label
+from polyscore_v2.metrics import auc
+
+#: The four verdicts, in the order the reports print them.
+VERDICTS = tuple(str(v) for v in (Label.MALICIOUS, Label.UNWANTED, Label.UNDECIDABLE, Label.BENIGN))
+CONFIDENCES = ("high", "medium", "low")
+#: The columns the import reads from the adjudicator's table; its other columns are notes.
+TABLE_COLUMNS = ("n", "sha256", "group", "verdict", "confidence")
 
 #: group -> (the cheap label, its reasons) that make a file eligible
 GROUPS = {
@@ -88,3 +96,172 @@ def draw(
         report[group] = {"eligible": n, "drawn": per_group, "carried": int(kept.sum()), "new": need,
                          "pi_new": p_new, "earlier_pools": cells}
     return pd.concat(parts, ignore_index=True), report
+
+
+def _cluster(group: str, n: int) -> str:
+    """The adjudicator's group as one name per program: `A (A1 form)` is `A`, a single file is itself."""
+    name = group.split(" (")[0].strip()
+    return f"single:{n}" if not name or name.startswith("single") else name
+
+
+def verdict_rows(table: pd.DataFrame, sheet: Sequence[str],
+                 content: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The adjudicator's table as grade-3 rows, in sheet order.
+
+    Refused unless it holds every file of the sheet once and no other, each on the line number the
+    sheet gave it. `content` gives files that cannot start the label their content would carry.
+    """
+    missing = [c for c in TABLE_COLUMNS if c not in table.columns]
+    if missing:
+        raise ValueError(f"the verdict table has no column {missing}")
+    rows = table[list(TABLE_COLUMNS)].copy()
+    rows["n"] = rows["n"].astype(int)
+    for column in ("sha256", "group", "verdict", "confidence"):
+        rows[column] = rows[column].astype(str).str.strip()
+    if rows["sha256"].duplicated().any() or rows["n"].duplicated().any():
+        raise ValueError("the verdict table holds a file or a line number twice")
+    if set(rows["sha256"]) != set(sheet) or len(rows) != len(sheet):
+        raise ValueError(f"the verdict table holds {len(rows)} files and the sheet {len(sheet)}, "
+                         "and they are not the same files")
+    rows = rows.sort_values("n").reset_index(drop=True)
+    if rows["n"].tolist() != list(range(1, len(sheet) + 1)) or rows["sha256"].tolist() != list(sheet):
+        raise ValueError("a file is not on the line number the sheet gave it")
+    for column, allowed in (("verdict", VERDICTS), ("confidence", CONFIDENCES)):
+        bad = sorted(set(rows[column]) - set(allowed))
+        if bad:
+            raise ValueError(f"{column} outside {allowed}: {bad}")
+    out = pd.DataFrame({
+        "sha256": rows["sha256"], "n": rows["n"], "label": rows["verdict"], "grade": int(Grade.ADJUDICATED),
+        "confidence": rows["confidence"], "group": rows["group"],
+        "cluster": [_cluster(g, n) for g, n in zip(rows["group"], rows["n"], strict=True)],
+        "label_by_content": rows["verdict"],
+    })
+    if content is not None:
+        by_n = content.assign(n=content["n"].astype(int)).set_index("n")["label"].astype(str).str.strip()
+        if by_n.index.duplicated().any() or not set(by_n.index) <= set(out["n"]):
+            raise ValueError("the content table names a line twice, or a line the sheet does not have")
+        if not set(by_n) <= set(VERDICTS):
+            raise ValueError(f"a content label outside {VERDICTS}")
+        named = out["n"].isin(by_n.index)
+        if (out.loc[named, "label"] != str(Label.UNDECIDABLE)).any():
+            raise ValueError("a content label is given for a file whose verdict is not undecidable")
+        out.loc[named, "label_by_content"] = out.loc[named, "n"].map(by_n)
+    return out
+
+
+def shares(values: np.ndarray, weights: np.ndarray, of: Sequence[str] = VERDICTS) -> dict[str, float]:
+    """The weighted share of each value. NaN for every one when no weight is left."""
+    values, weights = np.asarray(values), np.asarray(weights, dtype="float64")
+    total = weights.sum()
+    return {v: float(weights[values == v].sum() / total) if total > 0 else float("nan") for v in of}
+
+
+def resamples(strata: np.ndarray, clusters: np.ndarray, n: int, rng: np.random.Generator, *,
+              by: str) -> Iterator[np.ndarray]:
+    """Row positions of `n` bootstrap resamples: files drawn within their stratum (`file`), or
+    whole clusters drawn with every file they hold (`program`)."""
+    strata, clusters = np.asarray(strata), np.asarray(clusters)
+    if by == "file":
+        parts = [np.flatnonzero(strata == s) for s in pd.unique(strata)]
+        for _ in range(n):
+            yield np.concatenate([rng.choice(rows, size=len(rows), replace=True) for rows in parts])
+    elif by == "program":
+        members = [np.flatnonzero(clusters == c) for c in pd.unique(clusters)]
+        for _ in range(n):
+            yield np.concatenate([members[i] for i in rng.integers(0, len(members), len(members))])
+    else:
+        raise ValueError(f"resample by 'file' or 'program', not {by!r}")
+
+
+def interval(values: Sequence[float], level: float = 0.95) -> tuple[float, float]:
+    """The percentile interval of the values that are numbers; NaN when fewer than two are."""
+    v = np.asarray(values, dtype="float64")
+    v = v[~np.isnan(v)]
+    if len(v) < 2:
+        return float("nan"), float("nan")
+    lo, hi = np.quantile(v, [(1 - level) / 2, 1 - (1 - level) / 2])
+    return float(lo), float(hi)
+
+
+def effective_n(weights: Sequence[float]) -> float:
+    """Kish's effective size of a weighted sample: the equal-weight sample that is as precise."""
+    w = np.asarray(weights, dtype="float64")
+    squares = float((w ** 2).sum())
+    return float(w.sum() ** 2 / squares) if squares > 0 else 0.0
+
+
+def empty_cell(n: float, level: float = 0.95) -> float:
+    """The exact upper end of a share that none of `n` drawn units shows. NaN when `n` is 0."""
+    return float(1.0 - ((1.0 - level) / 2.0) ** (1.0 / n)) if n > 0 else float("nan")
+
+
+def exact_ends(point: Mapping[str, float], ends: Mapping[str, tuple[float, float]], gold: pd.DataFrame,
+               *, by: str) -> dict[str, tuple[float, float]]:
+    """`ends` with the intervals no resample can give. A share of 0 or 1 gets the exact bound at
+    its group's size, effective files or programs; the same cell read the other way gets none.
+    see specs/04-pipeline.md § Stage contracts"""
+    def size(rows: pd.DataFrame) -> float:
+        return effective_n(rows["w"]) if by == "file" else float(rows["program"].nunique())
+
+    cells = {f"share|{group}|": gold[gold["group"] == group] for group in GROUPS} | {"band|": gold}
+    out = dict(ends)
+    for key, value in point.items():
+        if value not in (0.0, 1.0):
+            continue
+        rows = next((r for prefix, r in cells.items() if key.startswith(prefix)), None)
+        if rows is not None:
+            end = empty_cell(size(rows))
+            out[key] = (0.0, end) if value == 0.0 else (1.0 - end, 1.0)
+        elif key.startswith("caught|"):
+            out[key] = (float("nan"), float("nan"))
+    return out
+
+
+_MAL, _UNW, _BEN = str(Label.MALICIOUS), str(Label.UNWANTED), str(Label.BENIGN)
+#: reading -> (the column the verdict is read from, the positive class, the negative class).
+#: The first decides; the rest are side readings. see specs/04-pipeline.md § Stage contracts
+READINGS = {
+    "primary": ("gold", (_MAL,), (_BEN,)),
+    "by_content": ("gold_by_content", (_MAL,), (_BEN,)),
+    "unwanted_with_benign": ("gold", (_MAL,), (_BEN, _UNW)),
+    "unwanted_with_malicious": ("gold", (_MAL, _UNW), (_BEN,)),
+    "malicious_vs_unwanted": ("gold", (_MAL,), (_UNW,)),
+}
+
+
+def classes(gold: pd.DataFrame, reading: str) -> np.ndarray:
+    """1 for the reading's positive class, 0 for its negative, -1 for a row it leaves out."""
+    column, positive, negative = READINGS[reading]
+    return np.where(gold[column].isin(positive), 1, np.where(gold[column].isin(negative), 0, -1))
+
+
+def measure(gold: pd.DataFrame, scores: Mapping[str, np.ndarray], rows: np.ndarray, *,
+            baseline: str = "count", incumbent: str = "incumbent") -> dict[str, float]:
+    """Every reweighted number of the gold reading on one set of row positions: all rows, or a resample.
+
+    `gold` carries `group` (the draw's), `gold` and `gold_by_content` (the verdicts) and `w` (1/pi).
+    """
+    g = gold.iloc[rows]
+    w = g["w"].to_numpy()
+    out: dict[str, float] = {}
+    for group in GROUPS:
+        m = (g["group"] == group).to_numpy()
+        for verdict, share in shares(g["gold"].to_numpy()[m], w[m]).items():
+            out[f"share|{group}|{verdict}"] = share
+    for verdict, share in shares(g["gold"].to_numpy(), w).items():
+        out[f"band|{verdict}"] = share
+    for verdict in (_MAL, _BEN):   # the same table read the other way
+        m = (g["gold"] == verdict).to_numpy()
+        for group, share in shares(g["group"].to_numpy()[m], w[m], tuple(GROUPS)).items():
+            out[f"caught|{verdict}|{group}"] = share
+    for reading in READINGS:
+        y = classes(gold, reading)[rows]
+        keep = y >= 0
+        got = {s: auc(y[keep], np.asarray(score)[rows][keep], w[keep]) for s, score in scores.items()}
+        for s, value in got.items():
+            out[f"auc|{reading}|{s}"] = value
+            if s != baseline:
+                out[f"gap_count|{reading}|{s}"] = value - got[baseline]
+            if s not in (baseline, incumbent):
+                out[f"gap_incumbent|{reading}|{s}"] = value - got[incumbent]
+    return out

@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from polyscore_v2.splits import (grouping_key, horizon_gap, prevalence, random_split,
+from polyscore_v2.splits import (grouping_key, horizon_gap, joined, prevalence, random_split,
                                  straddling_groups, temporal_grouped)
 
 
@@ -55,3 +55,14 @@ def test_prevalence_raw_and_reweighted():
     df = pd.DataFrame({"y": [1, 0, 0, 0], "pi": [1.0, 0.25, 0.25, 0.25]})
     p = prevalence(df)
     assert p["raw"] == 0.25 and p["reweighted"] == pytest.approx(1 / 13, abs=1e-4)   # 1 / (1 + 3*4)
+
+
+def test_rows_that_share_any_key_are_one_group_and_a_missing_key_joins_nothing():
+    program = pd.Series(["p1", "p1", "p2", None, None, "p3"])
+    header = pd.Series(["h1", "h2", "h2", "h3", None, None])
+    groups = joined([program, header])
+    # rows 0 and 1 share a program, rows 1 and 2 a header: one group through row 1
+    assert groups[0] == groups[1] == groups[2]
+    assert len({groups[0], groups[3], groups[4], groups[5]}) == 4
+    assert len(joined([pd.Series([None, None, None])])) == 3
+    assert len(set(joined([pd.Series([np.nan, np.nan])]))) == 2

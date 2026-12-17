@@ -30,6 +30,31 @@ def grouping_key(df: pd.DataFrame) -> pd.Series:
     return fam.where(fam != "", df["sha256"])
 
 
+def joined(keys: list[pd.Series]) -> np.ndarray:
+    """One group id per row: two rows are one group when any key holds the same value on both,
+    directly or through other rows. A missing value joins nothing."""
+    n = len(keys[0])
+    parent = np.arange(n)
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for key in keys:
+        first: dict = {}
+        for i, value in enumerate(key.to_numpy()):
+            if pd.isna(value):
+                continue
+            j = first.setdefault(value, i)
+            if j != i:
+                a, b = find(j), find(i)
+                if a != b:
+                    parent[b] = a
+    return np.array([find(i) for i in range(n)])
+
+
 def temporal_grouped(df: pd.DataFrame, *, train_frac: float, validate_frac: float) -> pd.Series:
     """Fold per row: groups ordered by their earliest scoring moment, cut whole at the fractions."""
     first = df.groupby("group")["scoring_moment"].min().sort_values()

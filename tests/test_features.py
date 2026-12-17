@@ -6,7 +6,8 @@ import pandas as pd
 import pytest
 
 from polyscore_v2.features import (AsOfViolation, Field, aggregates, assert_as_of, build_matrix,
-                                   encode_engine_verdicts, encode_engine_verdicts_old)
+                                   build_matrix_in_pieces, encode_engine_verdicts,
+                                   encode_engine_verdicts_old)
 
 
 def assertions_one_artifact():
@@ -68,3 +69,43 @@ def test_build_matrix_groups_and_checks_the_base_counts():
     bad = cohort.assign(n_malicious=[2])
     with pytest.raises(ValueError, match="out of step"):
         build_matrix(bad, assertions_one_artifact())
+
+
+def several_artifacts() -> pd.DataFrame:
+    rows: list[dict] = []
+
+    def add(sha, verdicts, role="feature"):
+        rows.extend({"sha256": sha, "scan_role": role, "author": a, "verdict": v,
+                     "malware_family": "Trojan.Emotet" if v else None} for a, v in verdicts.items())
+
+    add("a", {"A": True, "B": False, "C": None})
+    add("a", {"A": True, "B": True}, "label")
+    add("b", {"A": False, "B": False})      # nothing malicious
+    add("c", {"B": False, "D": False})      # nothing malicious, and an engine seen nowhere else
+    add("d", {"A": True, "C": True})
+    add("z", {"E": True})                   # not in the cohort: its engine makes no column
+    return pd.DataFrame(rows)
+
+
+def test_a_matrix_built_in_pieces_is_the_matrix():
+    whole = several_artifacts()
+    cohort = pd.DataFrame({"sha256": ["d", "silent", "b", "a", "c"], "instance_number": 1,
+                           "scoring_moment": pd.Timestamp("2026-09-01"), "label_gap": "40 days",
+                           "stratum": "contested", "pi": 1.0, "provenance": "customer"})
+
+    def pieces(columns=None):
+        # The first piece holds no malicious verdict and carries the artifact with no assertions.
+        for shas in (["b", "c"], ["z"], ["a", "d"]):
+            part = whole[whole["sha256"].isin(shas)].reset_index(drop=True)
+            yield part if columns is None else part[columns]
+
+    want, want_groups = build_matrix(cohort, whole)
+    got, got_groups = build_matrix_in_pieces(cohort, pieces)
+    assert got_groups == want_groups
+    pd.testing.assert_frame_equal(got, want)
+    assert "engine_D_responded" in got.columns and "engine_E_responded" not in got.columns
+
+
+def test_a_roster_that_misses_an_engine_is_refused():
+    with pytest.raises(ValueError, match="roster"):
+        encode_engine_verdicts(assertions_one_artifact(), pd.Index(["x"]), authors=["A", "B"])

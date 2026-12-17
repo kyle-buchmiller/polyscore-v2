@@ -143,4 +143,6 @@ is stricter than GitHub's Markdown in ways that go wrong without an error, so:
 
 # [The API slice — the pilot's source while the replica is out of reach](./12-api-slice-pilot.md)
 
+# [The rescan pool — runs from files that already have a later scan](./13-rescan-pool.md)
+
 # [Open questions](./99-open-questions.md)

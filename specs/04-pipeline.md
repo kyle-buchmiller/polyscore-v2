@@ -36,6 +36,7 @@ types and will not silently turn a hash into a number.
 | `00_api_slice.py` | public API (`/v3/search/metadata/query`) | `data/api_slice/<start>_<end>_<prefix>.parquet` + manifest, raw pages under `data/api_slice/.cache/`, `data/reports/api_slice_<key>.txt` | urllib, pandas, pyarrow |
 | `00b_force_rescan.py` | API slices (`static`, `bytes`, `draw`), the public API (`static`, `bytes`, `submit`, `collect`) | `data/forced/<run_id>/{static.jsonl, static.parquet, bytes.jsonl, screen.parquet, draw.parquet, rescans.jsonl, renders.jsonl, collect.report.txt}`; then `data/base/forced_<run_id>.parquet` (+ `.assertions.parquet`, manifest) and `data/runs/<run_id>/cohort.parquet` (+ manifest), in 01a's and 01b's shapes | urllib, pandas, pyarrow |
 | `00c_inject_known_good.py` | the public API (`draw`, `confirm`), VirusTotal (`confirm`) | `data/injected/<run_id>/{draw.parquet, renders.jsonl, confirm.jsonl, confirm.parquet, collect.report.txt}`; then `data/base/injected_<run_id>.parquet` (+ `.assertions.parquet`, manifest) and `data/runs/<run_id>/injected.parquet` (+ manifest), the injection arm in 01a's and 01b's shapes | urllib, pandas, pyarrow |
+| `00d_pool.py` | the rescan pool's day files and `run.json`, the byte reader's records | `data/pool/<run_id>/{frame.parquet, collect.report.txt}`; then `data/base/pool_<run_id>.parquet` (+ `.assertions.parquet`, manifest) and `data/runs/<run_id>/cohort.parquet` (+ manifest), in 01a's and 01b's shapes | pandas, pyarrow |
 | `01_extract.py` (01a) | Postgres | `data/base/<window>.parquet`, `.assertions.parquet`, `.control.parquet` (pending) + manifest | sqlalchemy, psycopg, pandas, pyarrow |
 | `01b_draw.py` | base | `data/runs/<run_id>/cohort.parquet` + manifest | pandas, pyarrow |
 | `02_compose.py` | base (+ one run's cohort) | `data/reports/composition_<window>[_<run_id>].txt` | pandas |
@@ -56,6 +57,23 @@ against its base by content hash, and writes once (`--overwrite` is the delibera
 exception). Where a stage needs an input that does not exist yet, it uses the stand-in
 named in [`decisions/0011`](../decisions/0011-provisional-pilot-rules.md) and says so in
 its output.
+
+`load_run` does not read the base's assertions. Stages 03 and 04 take them from
+`runs.assertion_pieces` a piece at a time, so the memory a stage needs does not grow with
+the cohort. Stage 02's composition report still reads the file whole and is left out of a
+run on a pool-sized base. A piece is a set of the file's row groups of about
+`POLYSCORE_PIECE_ROWS` rows, a million unless set. Row groups that hold rows of one file
+always fall in the same piece, however the file was written, so no file's verdicts are
+split between two pieces. Each piece carries the dtypes one read of the whole file gives:
+pandas types a column by whether any row is null, and a piece without nulls would
+otherwise differ. A file whose row groups carry no null counts is read as one piece.
+
+No output depends on the piece size. A file's label reads that file's rows alone. The
+feature matrix takes its engine columns from a first pass over every piece, the engines
+that answered at T for any file of the cohort, and builds on a second pass; a file with no
+assertion at all is built beside the first piece and gets the row of zeros one read gives
+it. `tests/test_runs.py` and the piece tests in `tests/test_features.py` and
+`tests/test_label_rule.py` hold both stages to the output of a single read.
 
 ## Stage contracts
 
@@ -119,6 +137,20 @@ candidate is counted by status (`chain_unpinned`, `ours_failed`, `vt_not_signed`
 `confirm.parquet`. The arm is **not merged into the run cohort** by this stage: 02 → 09
 weight rows by `1/pi`, and admitting the arm is the change recorded in
 [`99`](./99-open-questions.md#Open-questions). Contract: [`12`](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach) § The injection arm.
+
+**00d · the rescan pool** ([`0010`](../decisions/0010-natural-rescans-for-training-forced-for-validation.md)).
+One pass with no network over an export of the metadata index that holds, for every file, its
+first scan and its latest one, 30 days apart or more: the first scan is T, the latest is the
+label scan, and nothing is submitted. The stage judges every file the byte reader examined
+with `image_bytes.verdicts`, all records at once and one shard of builds at a time, and
+leaves out the memory images, the files whose bytes could not be had and the files that
+were not examined, each counted per band. It writes the files in frame as a base +
+assertions in 01a's shape and the run cohort in 01b's, so 02 → 09 run unchanged. The
+cohort takes every file in frame above the floor with `pi = 1`; `--cohort-size` draws at the
+§9 shares instead, and `--max-gap-days` caps the label gap, which is otherwise recorded per
+file and left alone. It exits when a band it draws from holds files that were not examined,
+unless `--allow-unexamined` is given, and when two engine display names fall on one column
+key. Contract and deviations: [`13`](./13-rescan-pool.md#The-rescan-pool-runs-from-files-that-already-have-a-later-scan).
 
 **01 · extract — two tiers** ([`0010`](../decisions/0010-natural-rescans-for-training-forced-for-validation.md)).
 
@@ -195,7 +227,9 @@ propagate into every confidence interval.
 
 **03 · label.** Apply the [`03-labels.md`](./03-labels.md#Labels) rules at the label scan:
 `labels.label_by_movement`, the movement rule of estimand §3
-([`0016`](../decisions/0016-convergence-label-and-within-band-gate.md)). Write one of the
+([`0016`](../decisions/0016-convergence-label-and-within-band-gate.md)), which
+`labels.label_rows` applies file by file to the assertions a piece at a time
+([Shape](./04-pipeline.md#Shape)). Write one of the
 **four** pilot labels per file with its grade, reason, source and horizon;
 `assert_pilot_labels` refuses anything outside them, so a pre-collapse label cannot reach
 a split and silently join a class. The reason vocabulary is the rule's: `consensus` and
@@ -267,7 +301,8 @@ program `A`, and a row whose group begins with `single` stands alone. The table 
 every list of sample hashes does. The checks are `src/polyscore_v2/gold.py`.
 
 **04 · features.** Build the ~120 numeric columns from [`02-data.md`](./02-data.md#Data).
-The engine-verdict columns pivot from the base's assertions Parquet. The PE static block
+The engine-verdict columns pivot from the base's assertions Parquet, a piece at a time
+(`features.build_matrix_in_pieces`, [Shape](./04-pipeline.md#Shape)). The PE static block
 comes **from OpenSearch in bulk** for artifacts in the post-September index — it is
 time-invariant and fully indexed there, which removes the per-artifact psstorage fetch
 for A entirely — and from psstorage only for pre-September artifacts (Estimand B).
@@ -343,6 +378,10 @@ standardise their inputs: the bid columns sit near 10^15 NCT base units beside 0
 indicators, and an unscaled L2 fit over them collapses every coefficient toward zero
 (measured on `forced-a`: a coefficient norm of 3 × 10^-15, the model a constant with a
 residual ranking). Every validate AUC is printed per band at T beside the count at T.
+The fits are `modelling.fit_b` and `modelling.fit_c`, the ones 07b and 07c refit with. A
+cohort that kept every file can be fitted with the §9 band shares as weights
+(`POLYSCORE_BAND_WEIGHTS`, [13](./13-rescan-pool.md#The-cohort)); selection on validate is
+never weighted by band, and the manifest records the scheme and each band's weight.
 
 Note: Prediction worth recording before the run: (b) will land close to (c), and the gap
 between (a) and (b) — an *encoding* change, not a model change — will dwarf both. If
@@ -463,7 +502,8 @@ confidence bands. **Fits nothing.** The width of the confidence bands is the fin
 
 Every stage is a `make` target (`make help` lists them with the run's settings). The
 extraction targets — `pe-gate`, `survey`, `base` — need the Postgres tunnel and
-`kubectl`; the run targets — `draw`, `compose`, `label`, `features`, `split`,
+`kubectl`; `make pool` builds a run from the rescan pool and needs neither (`POOL_BYTES`
+names the byte reader's records); the run targets — `draw`, `compose`, `label`, `features`, `split`,
 `baselines`, `train`, `calibrate` — read only local files, and `make all` runs them in
 order from an existing base. `make rehearsal` is the stage run of 2026-10-05 start to
 finish. Both deliberately stop before stage 09: `make evaluate` is invoked by hand, once,

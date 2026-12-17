@@ -1104,11 +1104,11 @@ at this trust rate, so a 500-row arm needs a larger draw from the same frame.
 
 ## Relation to the other sources
 
-| &nbsp; | SQL path (09) | API slice (this) | Exporter (DN-8712) |
-|---|---|---|---|
-| Needs | cluster access | an API key | the exporter shipped |
-| Frame | complete, by `completed` | sampled, by first scan | complete, by `created` |
-| Labels | nearest later scan | forced rescan at T + age (0014) | nearest later scan (local join) |
-| Engine identity | id | name | id |
-| Provenance | yes | no | yes |
-| Fit for | the full window | the pilot, now | the full window, repeatably |
+| &nbsp; | SQL path (09) | API slice (this) | Rescan pool (13) | Exporter (DN-8712) |
+|---|---|---|---|---|
+| Needs | cluster access | an API key | an index export and the files' bytes | the exporter shipped |
+| Frame | complete, by `completed` | sampled, by first scan | files with a later scan, by first scan | complete, by `created` |
+| Labels | nearest later scan | forced rescan at T + age (0014) | latest scan, 30 days on or more | nearest later scan (local join) |
+| Engine identity | id | name | name | id |
+| Provenance | yes | no | no | yes |
+| Fit for | the full window | the pilot, now | a run of a million files, now | the full window, repeatably |

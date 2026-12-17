@@ -11,6 +11,7 @@ This is enforced here, mechanically, rather than by discipline. See specs/02-dat
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 import pandas as pd
@@ -88,6 +89,14 @@ def assert_as_of(fields: list[Field], scoring_moment: dt.datetime) -> None:
         )
 
 
+def _within(answered: set, authors: list[str]) -> list[str]:
+    """`authors`, after checking that no engine that answered is missing from it."""
+    extra = sorted(answered - set(authors))
+    if extra:
+        raise ValueError(f"{len(extra)} engines answered that the given roster does not hold: {extra[:3]}")
+    return list(authors)
+
+
 def _verdict_frame(assertions: pd.DataFrame) -> pd.DataFrame:
     a = assertions.copy()
     a["malicious"] = (a["verdict"] == True).fillna(False).astype("int8")  # noqa: E712 -- nullable boolean
@@ -96,7 +105,8 @@ def _verdict_frame(assertions: pd.DataFrame) -> pd.DataFrame:
     return a
 
 
-def encode_engine_verdicts(assertions: pd.DataFrame, artifacts: pd.Index | None = None) -> pd.DataFrame:
+def encode_engine_verdicts(assertions: pd.DataFrame, artifacts: pd.Index | None = None,
+                           authors: list[str] | None = None) -> pd.DataFrame:
     """Two columns per engine, keyed on the immutable address.
 
         engine_<addr>_responded   1 if the engine answered at all
@@ -109,13 +119,17 @@ def encode_engine_verdicts(assertions: pd.DataFrame, artifacts: pd.Index | None 
     NOTE: key on `author` (the address), never the display name. The registry holds 296
     addresses under 258 names -- two engines sharing a name collapse to one, and a
     vendor's separate registrations split into unrelated columns.
+
+    `authors` fixes the engine columns from outside, for a matrix built a piece at a time;
+    without it they are the engines that answered in `assertions`.
     """
     a = _verdict_frame(assertions)
     responded = (a.pivot_table(index="sha256", columns="author", values="definite", aggfunc="size",
                                fill_value=0) > 0).astype("int8")
     malicious = a.pivot_table(index="sha256", columns="author", values="malicious", aggfunc="max",
                               fill_value=0).astype("int8")
-    authors = sorted(set(responded.columns) | set(malicious.columns))
+    answered = set(responded.columns) | set(malicious.columns)
+    authors = sorted(answered) if authors is None else _within(answered, authors)
     responded = responded.reindex(columns=authors, fill_value=0)
     malicious = malicious.reindex(columns=authors, fill_value=0)
     responded.columns = [f"engine_{c}_responded" for c in authors]
@@ -126,12 +140,15 @@ def encode_engine_verdicts(assertions: pd.DataFrame, artifacts: pd.Index | None 
     return out[sorted(out.columns)]
 
 
-def encode_engine_verdicts_old(assertions: pd.DataFrame, artifacts: pd.Index | None = None) -> pd.DataFrame:
+def encode_engine_verdicts_old(assertions: pd.DataFrame, artifacts: pd.Index | None = None,
+                               authors: list[str] | None = None) -> pd.DataFrame:
     """The 2023 encoding: one column per engine, 1 if malicious, else 0 -- clean, unknown
     and silent all collapse to 0. Built only so stage 07 can measure what that costs."""
     a = _verdict_frame(assertions)
     out = a.pivot_table(index="sha256", columns="author", values="malicious", aggfunc="max",
                         fill_value=0).astype("int8")
+    if authors is not None:
+        out = out.reindex(columns=_within(set(out.columns), authors), fill_value=0)
     out.columns = [f"engine_{c}" for c in out.columns]
     if artifacts is not None:
         out = out.reindex(artifacts, fill_value=0).astype("int8")
@@ -188,8 +205,8 @@ def family_scalars(assertions: pd.DataFrame, artifacts: pd.Index | None = None) 
         out = out.reindex(artifacts)
         for c in ("n_with_family", "n_distinct_families", "n_specific", "n_generic", "n_pup", "n_dual_use"):
             out[c] = out[c].fillna(0).astype("int64")
-        out["modal_family_share"] = out["modal_family_share"].fillna(0.0)
-        out["modal_family"] = out["modal_family"].fillna("")
+        out["modal_family_share"] = out["modal_family_share"].fillna(0.0).astype("float64")
+        out["modal_family"] = out["modal_family"].fillna("").astype(object)
     return out
 
 
@@ -200,7 +217,8 @@ FAMILY_FEATURES = ["n_with_family", "n_distinct_families", "n_specific", "n_gene
 
 
 def build_matrix(
-    cohort: pd.DataFrame, assertions: pd.DataFrame, *, static_block: pd.DataFrame | None = None
+    cohort: pd.DataFrame, assertions: pd.DataFrame, *, static_block: pd.DataFrame | None = None,
+    authors: list[str] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     """Assemble the feature matrix for one cohort, enforcing the as-of rule.
 
@@ -210,12 +228,13 @@ def build_matrix(
     the facts are time-invariant, the record is not) and is checked row by row.
 
     Returns the matrix and the column groups downstream stages select from:
-    `meta`, `bookkeeping`, `features_new`, `features_old`.
+    `meta`, `bookkeeping`, `features_new`, `features_old`. `authors` fixes the engine
+    columns from outside (`build_matrix_in_pieces`).
     """
     artifacts = pd.Index(cohort["sha256"])
     t = assertions[(assertions["scan_role"] == "feature") & assertions["sha256"].isin(artifacts)]
-    new = encode_engine_verdicts(t, artifacts)
-    old = encode_engine_verdicts_old(t, artifacts)
+    new = encode_engine_verdicts(t, artifacts, authors)
+    old = encode_engine_verdicts_old(t, artifacts, authors)
     agg = aggregates(t, artifacts)
     fam = family_scalars(t, artifacts)
 
@@ -258,3 +277,49 @@ def build_matrix(
     assert_as_of([Field(c, moment) for c in feature_new + feature_old], moment)
     groups = {"meta": meta, "bookkeeping": bookkeeping, "features_new": feature_new, "features_old": feature_old}
     return matrix, groups
+
+
+def build_matrix_in_pieces(
+    cohort: pd.DataFrame, pieces: Callable[..., Iterable[pd.DataFrame]], *,
+    static_block: pd.DataFrame | None = None,
+) -> tuple[pd.DataFrame, dict[str, list[str]]]:
+    """`build_matrix` without the base's assertions in memory at once: the same matrix,
+    the same columns, the same row order.
+
+    `pieces(columns=None)` yields the assertions a frame at a time, each artifact's rows
+    whole in one frame (`runs.assertion_pieces`). It is read twice: once for the engines
+    that answered at T anywhere in the cohort, which fixes the columns, then to build.
+    """
+    artifacts = pd.Index(cohort["sha256"])
+    answered: set[str] = set()
+    seen: set[str] = set()
+    for piece in pieces(columns=["sha256", "scan_role", "author"]):
+        mine = piece[piece["sha256"].isin(artifacts)]
+        seen.update(mine["sha256"].unique())
+        answered.update(mine.loc[mine["scan_role"] == "feature", "author"].dropna().unique())
+    authors = sorted(answered)
+    # An artifact with no assertion anywhere is built beside the first piece that holds
+    # cohort rows, where it gets the row of zeros one whole build gives it.
+    silent = set(artifacts) - seen
+    todo = set(seen)
+    parts: list[pd.DataFrame] = []
+    groups: dict[str, list[str]] | None = None
+    for piece in pieces():
+        here = todo.intersection(piece["sha256"].unique())
+        if not here:
+            continue
+        todo -= here
+        here |= silent
+        silent = set()
+        part, part_groups = build_matrix(cohort[cohort["sha256"].isin(here)], piece,
+                                         static_block=static_block, authors=authors)
+        if groups is not None and part_groups != groups:
+            raise ValueError("two pieces of one base gave different matrix columns")
+        groups = part_groups
+        parts.append(part)
+    if groups is None or todo:
+        missing = len(todo) + len(silent)
+        raise ValueError(f"the assertions hold no rows for {missing} of {len(artifacts)} artifacts")
+    matrix = pd.concat(parts, ignore_index=True)
+    order = pd.Index(matrix["sha256"]).get_indexer(artifacts)
+    return matrix.iloc[order].reset_index(drop=True), groups

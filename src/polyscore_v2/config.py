@@ -152,6 +152,12 @@ class Settings(BaseSettings):
     #: The control sample 01a sets aside for the rescan probe (estimand SS4): a seeded draw
     #: of frame artifacts with NO natural later scan, T assertions only, never trained on.
     control_size: int = 10_000
+    #: `design` gives a cohort that kept every file the SS9 band shares back as weights on
+    #: stage 07's fits; `none` counts every row once. see specs/13-rescan-pool.md § The cohort
+    band_weights: str = "none"
+    #: Assertion rows a stage holds at a time (runs.assertion_pieces). A memory knob only:
+    #: no output depends on it. see specs/04-pipeline.md § Shape
+    piece_rows: int = 1_000_000
 
     # --- estimand SS5: split ------------------------------------------------
     train_frac: float = 0.60

@@ -18,7 +18,9 @@ ENCODING change, not a model change -- dwarfs both.
 Every validate AUC is printed per band at T beside the count at T (SS6): the pooled
 number is owned by the consensus bands and decides nothing.
 
-No class_weight. No synthetic oversampling. The SS9 draw supplied balance reversibly;
+No class_weight. No synthetic oversampling. A cohort that kept every file can have the SS9
+band shares back as weights on the fit (POLYSCORE_BAND_WEIGHTS=design, specs/13-rescan-pool.md);
+selection on validate is never weighted by band. The SS9 draw supplied balance reversibly;
 what it costs is paid back explicitly: the manifest records logit(pi_p) with pi_p the
 validate fold's reweighted prevalence -- PROVISIONAL, since the true pi_p comes from an
 adjudicated sample (R3) -- and stage 08 refits intercepts on held-out data regardless.
@@ -40,16 +42,13 @@ import math
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import log_loss
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
 
 from polyscore_v2.config import settings
 from polyscore_v2.features import coverage_columns
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.metrics import fmt_bands, metrics_table
-from polyscore_v2.modelling import design, raw_score
+from polyscore_v2.modelling import design, fit_b, fit_c, raw_score, training_weights
 from polyscore_v2.runs import load_run, read_manifest
 
 log = configure()
@@ -61,14 +60,12 @@ def val_loss(model, X, y, w):
 
 
 def fit_lr(train, val, columns):
-    Xt, Xv = design(train, columns, impute=True), design(val, columns, impute=True)
-    yt, yv, wv = train["y"].to_numpy(), val["y"].to_numpy(), (1.0 / val["pi"]).to_numpy()
+    Xv = design(val, columns, impute=True)
+    yv, wv = val["y"].to_numpy(), (1.0 / val["pi"]).to_numpy()
+    wt = training_weights(train, settings.band_weights)
     best = None
     for C in (0.01, 0.1, 1.0, 10.0):
-        # Standardised: the bid columns sit near 1e15 NCT base units beside 0/1 indicators,
-        # and an unscaled L2 fit over them collapses every coefficient toward zero.
-        m = make_pipeline(StandardScaler(), LogisticRegression(C=C, max_iter=5000))  # no class_weight
-        m.fit(Xt, yt)
+        m = fit_b(train, columns, C, wt)
         loss = val_loss(m, Xv, yv, wv)
         if best is None or (not math.isnan(loss) and loss < best[1]):
             best = (m, loss, {"C": C})
@@ -76,15 +73,15 @@ def fit_lr(train, val, columns):
 
 
 def fit_lgbm(train, val, columns):
-    import lightgbm as lgb
-    Xt, Xv = design(train, columns, impute=False), design(val, columns, impute=False)
-    yt, yv, wv = train["y"].to_numpy(), val["y"].to_numpy(), (1.0 / val["pi"]).to_numpy()
+    Xv = design(val, columns, impute=False)
+    yv, wv = val["y"].to_numpy(), (1.0 / val["pi"]).to_numpy()
+    wt = training_weights(train, settings.band_weights)
     mcs = max(1, min(20, len(train) // 10))
     best = None
     for leaves, n_est in itertools.product((7, 15), (100, 300)):
         params = {"num_leaves": leaves, "n_estimators": n_est, "learning_rate": 0.05,
                   "min_child_samples": mcs, "random_state": settings.random_seed, "verbose": -1}
-        m = lgb.LGBMClassifier(**params).fit(Xt, yt)
+        m = fit_c(train, columns, params, settings.random_seed, wt)
         loss = val_loss(m, Xv, yv, wv)
         if best is None or (not math.isnan(loss) and loss < best[1]):
             best = (m, loss, params)
@@ -116,6 +113,10 @@ def main() -> None:
     }
     manifest = {"stage": "07_train", "run_id": run.run_id, "written_at": dt.datetime.now(dt.UTC).isoformat(),
                 "random_seed": settings.random_seed, "class_weight": None, "oversampling": None, "models": {}}
+    wt = training_weights(train, settings.band_weights)
+    per_band = {} if wt is None else {
+        str(b): float(w) for b, w in pd.Series(wt).groupby(train["stratum"].to_numpy()).first().items()}
+    manifest["band_weights"] = {"scheme": settings.band_weights, "per_band_train": per_band}
     w_val = (1.0 / val["pi"]).to_numpy()
     pi_p = float(np.sum(w_val * val["y"].to_numpy()) / np.sum(w_val)) if len(val) else math.nan
     manifest["intercept_shift_provisional"] = {
@@ -125,6 +126,8 @@ def main() -> None:
     }
     count_bands = metrics_table(val, val["n_malicious"].to_numpy(dtype="float64")).get("per_band")
     lines = [f"train -- run {run.run_id}: train n={len(train)}, validate n={len(val)}",
+             f"{'':11s}band weights on the fit: {settings.band_weights}"
+             + "".join(f"  {b} x{w:.2f}" for b, w in per_band.items()),
              f"{'':11s}count at T on validate, per band: {fmt_bands(count_bands)}", ""]
     for key, (desc, fitter, columns, impute, tr, va) in specs.items():
         entry = {"description": desc, "n_features": len(columns), "n_train": int(len(tr)), "n_validate": int(len(va))}

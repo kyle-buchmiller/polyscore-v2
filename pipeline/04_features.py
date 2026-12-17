@@ -12,7 +12,7 @@ regenerated fields, the incumbent, and the sampling bookkeeping; the static bloc
 refused if stamped after T. The manifest records the column groups the later stages
 select from -- meta, bookkeeping, features_new, features_old -- so no stage guesses.
 
-Reads : data/runs/<run_id>/cohort.parquet + the base's assertions
+Reads : data/runs/<run_id>/cohort.parquet + the base's assertions, a piece at a time
 Writes: data/runs/<run_id>/features.parquet (+ manifest)
 
 Contract: specs/04-pipeline.md (04 · features), specs/02-data.md.
@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from polyscore_v2.features import build_matrix
+from polyscore_v2.features import build_matrix, build_matrix_in_pieces
 from polyscore_v2.io import write_snapshot
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.runs import fresh, load_run
@@ -43,7 +43,7 @@ def main() -> None:
     out = fresh(run.dir / "features.parquet", a.overwrite)
 
     static = pd.read_parquet(a.static_block) if a.static_block else None
-    matrix, groups = build_matrix(run.cohort, run.assertions, static_block=static)
+    matrix, groups = build_matrix_in_pieces(run.cohort, run.assertion_pieces, static_block=static)
     if len(matrix) != len(run.cohort):
         raise SystemExit(f"{len(matrix)} feature rows for {len(run.cohort)} cohort rows")
     n_engines = sum(c.startswith("engine_") and c.endswith("_responded") for c in groups["features_new"])

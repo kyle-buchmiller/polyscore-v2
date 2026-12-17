@@ -5,7 +5,7 @@ import math
 import pandas as pd
 import pytest
 
-from polyscore_v2.labels import Grade, Label, band_at_t, family_class, label_by_movement
+from polyscore_v2.labels import Grade, Label, band_at_t, family_class, label_by_movement, label_rows
 
 
 def history(at_t: dict, at_label: dict, families: dict | None = None) -> pd.DataFrame:
@@ -118,3 +118,20 @@ def test_an_unknown_answer_is_not_a_definite_verdict():
     r = label_by_movement(history(at_t, at_l))
     assert (r.label, r.reason) == (Label.BENIGN, "stayed_clean")
     assert r.evidence["n_both"] == 10 and r.evidence["delta_m"] == 0.0
+
+
+def test_label_rows_do_not_depend_on_how_the_assertions_are_cut():
+    whole = pd.concat([
+        history(verdicts(1, 10), verdicts(6, 10)).assign(sha256="grew"),
+        history(verdicts(0, 12), verdicts(0, 12)).assign(sha256="clean"),
+        history(verdicts(1, 10), {}).assign(sha256="t_only"),
+    ], ignore_index=True)
+    order = ["clean", "absent", "t_only", "grew"]
+    one = label_rows(order, [whole])
+    cut = label_rows(order, [whole[whole["sha256"] == s].reset_index(drop=True)
+                             for s in ("t_only", "grew", "clean")])
+    assert [r["sha256"] for r in one] == order
+    assert [(r["label"], r["reason"]) for r in one] == [
+        ("benign", "stayed_clean"), ("undecidable", "no_label_scan_assertions"),
+        ("undecidable", "no_label_scan_assertions"), ("malicious", "consensus")]
+    pd.testing.assert_frame_equal(pd.DataFrame(cut), pd.DataFrame(one))

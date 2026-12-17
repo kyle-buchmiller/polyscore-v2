@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 
@@ -249,6 +250,26 @@ def label_by_movement(
             return LabelResult(Label.BENIGN, grade, "stayed_clean", evidence)
         return LabelResult(Label.UNDECIDABLE, grade, "thin_clean", evidence)
     return LabelResult(Label.BENIGN, grade, "stayed_contested", evidence)
+
+
+def label_rows(artifacts: Iterable[str], pieces: Iterable[pd.DataFrame]) -> list[dict]:
+    """One label row per artifact, in the order given, from assertions read a frame at a
+    time with each artifact's rows whole in one frame (`runs.assertion_pieces`). An artifact
+    with no label-scan assertions is UNDECIDABLE, reason `no_label_scan_assertions`."""
+    order = list(artifacts)
+    wanted = set(order)
+    found: dict[str, dict] = {}
+    for piece in pieces:
+        history = piece[piece["sha256"].isin(wanted)]
+        for sha, h in history.groupby("sha256", sort=False):
+            if not (h["scan_role"] == "label").any():
+                continue
+            r = label_by_movement(h)
+            found[sha] = {"sha256": sha, "label": str(r.label), "grade": int(r.grade), "reason": r.reason,
+                          **r.evidence}
+    no_scan = {"label": str(Label.UNDECIDABLE), "grade": int(Grade.TIME_SEPARATED),
+               "reason": "no_label_scan_assertions"}
+    return [found.get(sha) or {"sha256": sha, **no_scan} for sha in order]
 
 
 @dataclass(frozen=True)

@@ -8,10 +8,14 @@ linkage is verified once, the same way, and an output is never silently overwrit
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from .config import settings
 from .io import read_snapshot
@@ -25,17 +29,99 @@ class Run:
     cohort_manifest: dict
     base: pd.DataFrame
     base_manifest: dict
-    assertions: pd.DataFrame
+    assertions_path: Path
     control: pd.DataFrame | None = None            # 01a's control sample: unlabellable artifacts, T scan only
     control_assertions: pd.DataFrame | None = None
 
+    @cached_property
+    def assertions(self) -> pd.DataFrame:
+        """Every assertion of the base in one frame: only for a base that fits in memory."""
+        return pd.read_parquet(self.assertions_path)
+
+    def assertion_pieces(self, columns: list[str] | None = None,
+                         rows: int | None = None) -> Iterator[pd.DataFrame]:
+        """The base's assertions a piece at a time, each file's rows whole in one piece."""
+        return assertion_pieces(self.assertions_path, columns=columns, rows=rows or settings.piece_rows)
+
+
+def _piece_groups(source: pq.ParquetFile, rows: int) -> list[list[int]]:
+    """The file's row groups gathered into pieces of about `rows` rows. Row groups that
+    hold rows of one file always land in the same piece, however the file was written."""
+    meta = source.metadata
+    parent = list(range(meta.num_row_groups))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    # Keyed on hash(sha256) to stay small: a collision can only join two pieces, never split a file.
+    first_group: dict[int, int] = {}
+    for i in range(meta.num_row_groups):
+        for sha in source.read_row_group(i, columns=["sha256"]).column("sha256").unique().to_pylist():
+            j = first_group.setdefault(hash(sha), i)
+            if j != i:
+                parent[root(i)] = root(j)
+    joined: dict[int, list[int]] = {}
+    for i in range(meta.num_row_groups):
+        joined.setdefault(root(i), []).append(i)
+    pieces: list[list[int]] = [[]]
+    held = 0
+    for groups in joined.values():
+        n = sum(meta.row_group(i).num_rows for i in groups)
+        if pieces[-1] and held + n > rows:
+            pieces.append([])
+            held = 0
+        pieces[-1] += groups
+        held += n
+    return [p for p in pieces if p]
+
+
+def _null_counts(source: pq.ParquetFile) -> dict[str, int] | None:
+    """Nulls per column over the whole file, from the row groups' statistics; None when a
+    row group carries none."""
+    meta = source.metadata
+    counts = dict.fromkeys(meta.schema.names, 0)
+    for g in range(meta.num_row_groups):
+        for c, name in enumerate(meta.schema.names):
+            stats = meta.row_group(g).column(c).statistics
+            if stats is None or not stats.has_null_count:
+                return None
+            counts[name] += stats.null_count
+    return counts
+
+
+def assertion_pieces(path: Path, *, columns: list[str] | None = None, rows: int) -> Iterator[pd.DataFrame]:
+    """An assertions parquet as frames of about `rows` rows that together are exactly what
+    one read of the file returns: the same rows and the same dtypes, and no file's rows
+    split between two frames. see specs/04-pipeline.md § Shape"""
+    source = pq.ParquetFile(path)
+    nulls = _null_counts(source)
+    if nulls is None:   # dtypes cannot be matched without the counts: one piece, read whole
+        yield pd.read_parquet(path, columns=columns)
+        return
+    for groups in _piece_groups(source, rows):
+        table = source.read_row_groups(groups, columns=columns)
+        piece = table.to_pandas()
+        # pandas types a column by whether any row is null. A piece without nulls would
+        # otherwise differ from the same rows inside a whole read.
+        for field in table.schema:
+            if nulls[field.name] and table.column(field.name).null_count == 0:
+                if pa.types.is_boolean(field.type):
+                    piece[field.name] = piece[field.name].astype(object)
+                elif pa.types.is_integer(field.type):
+                    piece[field.name] = piece[field.name].astype("float64")
+        yield piece
+
 
 def load_run(run_id: str | None = None) -> Run:
-    """The cohort, the base it was drawn from, and that base's assertions -- verified.
+    """The cohort, the base it was drawn from, and where that base's assertions are -- verified.
 
     The cohort manifest records the base's content hash; the base's own manifest is
     verified by read_snapshot; the two are compared here. A cohort drawn from one base
     and labelled against another would be wrong in no way a later stage could see.
+    The assertions are not read here: a stage that needs them takes them in pieces.
     """
     run_id = run_id or settings.run_id
     run_dir = settings.path("runs", run_id)
@@ -48,13 +134,15 @@ def load_run(run_id: str | None = None) -> Run:
         raise SystemExit(f"run {run_id} was drawn from a base other than {base_path} "
                          f"(cohort manifest {str(cm.get('base_content_sha256'))[:12]}, "
                          f"base manifest {str(bm.get('content_sha256'))[:12]})")
-    assertions = pd.read_parquet(base_path.with_suffix(".assertions.parquet"))
+    assertions_path = base_path.with_suffix(".assertions.parquet")
+    if not assertions_path.is_file():
+        raise SystemExit(f"run {run_id}: the base's assertions are missing at {assertions_path}")
     control = control_assertions = None
     cpath = base_path.with_suffix(".control.parquet")
     if cpath.exists():
         control, _ = read_snapshot(cpath)
         control_assertions = pd.read_parquet(cpath.with_suffix(".assertions.parquet"))
-    return Run(run_id, run_dir, cohort, cm, base, bm, assertions, control, control_assertions)
+    return Run(run_id, run_dir, cohort, cm, base, bm, assertions_path, control, control_assertions)
 
 
 def fresh(path: Path, overwrite: bool) -> Path:

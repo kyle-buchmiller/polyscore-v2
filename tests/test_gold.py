@@ -1,4 +1,5 @@
-"""Guards on the gold slice's draw: what it takes, what a top-up keeps, and the probability it records."""
+"""Guards on the gold slice: its draw and the probability it records, the import of the verdicts,
+and the shares and bootstrap resamples the reading uses."""
 
 from __future__ import annotations
 
@@ -9,8 +10,23 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from polyscore_v2.gold import GROUPS, Earlier, draw, pools
-from polyscore_v2.labels import Label
+from polyscore_v2.gold import (
+    GROUPS,
+    READINGS,
+    Earlier,
+    classes,
+    draw,
+    effective_n,
+    empty_cell,
+    exact_ends,
+    interval,
+    measure,
+    pools,
+    resamples,
+    shares,
+    verdict_rows,
+)
+from polyscore_v2.labels import Grade, Label
 
 MAL, BEN = str(Label.MALICIOUS), str(Label.BENIGN)
 
@@ -163,3 +179,202 @@ def test_a_file_whose_group_changed_is_counted_with_the_pool_it_came_from():
     p_new = report["accrued"]["pi_new"]
     p_kept = cells["stayed"]["carried"] / 5
     assert rows["pi_gold"].to_numpy() == pytest.approx(p_kept + (1 - p_kept) * p_new)
+
+
+def _table(n: int = 6) -> tuple[pd.DataFrame, list[str]]:
+    """An adjudicator's table over a sheet of `n` files: two copies of one program, the rest single."""
+    sheet = [f"{i:064x}" for i in range(n)]
+    verdicts = ["malicious", "malicious", "unwanted", "undecidable", "benign", "undecidable"][:n]
+    table = pd.DataFrame({
+        "n": [str(i + 1) for i in range(n)], "sha256": sheet,
+        "group": ["A (first form)", "A (second form)", "single", "single (tied to A)", "B", "single"][:n],
+        "verdict": verdicts, "confidence": ["high"] * n, "what_it_is": ["a note"] * n,
+    })
+    return table, sheet
+
+
+def test_the_verdict_table_becomes_grade_3_rows_in_sheet_order():
+    table, sheet = _table()
+    rows = verdict_rows(table.iloc[::-1], sheet)
+    assert rows["sha256"].tolist() == sheet and rows["n"].tolist() == [1, 2, 3, 4, 5, 6]
+    assert set(rows["grade"]) == {int(Grade.ADJUDICATED)}
+    assert rows["label"].tolist() == table["verdict"].tolist()
+    assert "what_it_is" not in rows.columns
+    assert (rows["label_by_content"] == rows["label"]).all()
+
+
+def test_copies_of_one_program_share_a_cluster_and_a_single_file_is_its_own():
+    table, sheet = _table()
+    rows = verdict_rows(table, sheet)
+    assert rows["cluster"].tolist() == ["A", "A", "single:3", "single:4", "B", "single:6"]
+
+
+@pytest.mark.parametrize("damage", [
+    lambda t: t.iloc[:-1],                                           # a file of the sheet is missing
+    lambda t: pd.concat([t, t.iloc[[0]]]),                           # a file twice
+    lambda t: t.assign(sha256=[*t["sha256"][:-1], "f" * 64]),        # a file the sheet does not have
+    lambda t: t.assign(n=[*t["n"][:-2], t["n"].iloc[-1], t["n"].iloc[-2]]),   # two files swap lines
+    lambda t: t.assign(verdict=["malware", *t["verdict"][1:]]),      # a verdict that is not a label
+    lambda t: t.assign(confidence=["certain", *t["confidence"][1:]]),
+    lambda t: t.drop(columns="group"),
+])
+def test_a_table_that_is_not_the_sheet_is_refused(damage):
+    table, sheet = _table()
+    with pytest.raises(ValueError):
+        verdict_rows(damage(table), sheet)
+
+
+def test_a_content_label_is_kept_beside_the_verdict_of_a_file_that_cannot_start():
+    table, sheet = _table()
+    rows = verdict_rows(table, sheet, pd.DataFrame({"n": ["4", "6"], "label": ["malicious", "benign"]}))
+    assert rows["label"].tolist() == table["verdict"].tolist()
+    by_content = rows["label_by_content"].tolist()
+    assert by_content == ["malicious", "malicious", "unwanted", "malicious", "benign", "benign"]
+
+
+@pytest.mark.parametrize("content", [
+    {"n": ["1"], "label": ["benign"]},        # the file's verdict is not undecidable
+    {"n": ["9"], "label": ["benign"]},        # no such line
+    {"n": ["4", "4"], "label": ["benign", "malicious"]},
+    {"n": ["4"], "label": ["harmless"]},
+])
+def test_a_content_label_for_the_wrong_file_is_refused(content):
+    table, sheet = _table()
+    with pytest.raises(ValueError):
+        verdict_rows(table, sheet, pd.DataFrame(content))
+
+
+def test_shares_are_weighted_and_sum_to_one():
+    got = shares(np.array(["malicious", "benign", "benign", "unwanted"]), np.array([1.0, 1.0, 2.0, 4.0]))
+    assert got == {"malicious": 0.125, "unwanted": 0.5, "undecidable": 0.0, "benign": 0.375}
+    assert sum(got.values()) == pytest.approx(1.0)
+    assert all(np.isnan(v) for v in shares(np.array([]), np.array([])).values())
+
+
+def test_a_file_resample_keeps_each_stratum_its_size():
+    strata = np.array(["a"] * 7 + ["b"] * 3)
+    for rows in resamples(strata, np.arange(10), 50, np.random.default_rng(0), by="file"):
+        assert len(rows) == 10 and (strata[rows] == "a").sum() == 7
+
+
+def test_a_program_resample_takes_whole_clusters():
+    clusters = np.array(["x", "x", "x", "y", "z", "z"])
+    sizes = set()
+    for rows in resamples(np.zeros(6), clusters, 200, np.random.default_rng(0), by="program"):
+        taken = pd.Series(clusters[rows]).value_counts()
+        assert taken.get("x", 0) % 3 == 0 and taken.get("z", 0) % 2 == 0
+        sizes.add(len(rows))
+    assert len(sizes) > 1      # three clusters are drawn each time, so the row count moves
+    with pytest.raises(ValueError):
+        next(resamples(np.zeros(6), clusters, 1, np.random.default_rng(0), by="row"))
+
+
+def test_an_interval_ignores_resamples_that_gave_no_number():
+    lo, hi = interval([*np.linspace(0.0, 1.0, 101), float("nan")])
+    assert (lo, hi) == pytest.approx((0.025, 0.975))
+    assert all(np.isnan(x) for x in interval([0.5, float("nan")]))
+
+
+def _slice() -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
+    """Seven adjudicated files: three drawn at 1 in 1 from the accrued group, four at 1 in 4 from stayed."""
+    gold = pd.DataFrame({
+        "group": ["accrued"] * 3 + ["stayed"] * 4,
+        "gold": ["malicious", "malicious", "benign", "malicious", "benign", "unwanted", "undecidable"],
+        "w": [1.0] * 3 + [4.0] * 4,
+    })
+    gold["gold_by_content"] = gold["gold"].where(gold["gold"] != "undecidable", "malicious")
+    #            mal  mal  ben  mal  ben  unw  und
+    scores = {"count": np.array([3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]),
+              "incumbent": np.array([0.9, 0.8, 0.1, 0.2, 0.3, 0.5, 0.5]),
+              "b": np.array([0.9, 0.8, 0.1, 0.7, 0.3, 0.2, 0.6])}
+    return gold, scores
+
+
+def test_the_shares_of_the_reading_are_reweighted_within_the_group_and_over_the_band():
+    gold, scores = _slice()
+    got = measure(gold, scores, np.arange(len(gold)))
+    assert got["share|accrued|malicious"] == pytest.approx(2 / 3)
+    assert got["share|stayed|malicious"] == pytest.approx(4 / 16)
+    assert got["share|stayed|unwanted"] == pytest.approx(4 / 16)
+    assert got["band|malicious"] == pytest.approx((2 + 4) / 19)       # a stayed file stands for four
+    assert got["band|benign"] == pytest.approx((1 + 4) / 19)
+    assert got["caught|malicious|accrued"] == pytest.approx(2 / 6)
+    assert got["caught|benign|stayed"] == pytest.approx(4 / 5)
+    assert sum(v for k, v in got.items() if k.startswith("band|")) == pytest.approx(1.0)
+
+
+def test_the_primary_reading_ranks_malicious_over_benign_and_leaves_the_other_verdicts_out():
+    gold, scores = _slice()
+    assert classes(gold, "primary").tolist() == [1, 1, 0, 1, 0, -1, -1]
+    got = measure(gold, scores, np.arange(len(gold)))
+    assert got["auc|primary|count"] == pytest.approx(0.5)          # one value for every file: no ranking
+    assert got["auc|primary|b"] == pytest.approx(1.0)
+    # The incumbent puts the stayed malicious file (weight 4) under the stayed benign one (weight 4):
+    # 16 of the (1 + 1 + 4) x (1 + 4) = 30 weighted pairs are the wrong way round.
+    assert got["auc|primary|incumbent"] == pytest.approx(1 - 16 / 30)
+    assert got["gap_count|primary|b"] == pytest.approx(0.5)
+    assert got["gap_incumbent|primary|b"] == pytest.approx(16 / 30)
+    assert "gap_count|primary|count" not in got and "gap_incumbent|primary|incumbent" not in got
+
+
+def test_the_side_readings_move_only_the_rows_they_name():
+    gold, scores = _slice()
+    assert set(READINGS) == {"primary", "by_content", "unwanted_with_benign", "unwanted_with_malicious",
+                             "malicious_vs_unwanted"}
+    assert classes(gold, "by_content").tolist() == [1, 1, 0, 1, 0, -1, 1]
+    assert classes(gold, "unwanted_with_benign").tolist() == [1, 1, 0, 1, 0, 0, -1]
+    assert classes(gold, "unwanted_with_malicious").tolist() == [1, 1, 0, 1, 0, 1, -1]
+    assert classes(gold, "malicious_vs_unwanted").tolist() == [1, 1, -1, 1, -1, 0, -1]
+    got = measure(gold, scores, np.arange(len(gold)))
+    # (b) scores the unwanted file 0.2, under every malicious file and over one benign file.
+    assert got["auc|unwanted_with_benign|b"] == pytest.approx(1.0)
+    assert got["auc|malicious_vs_unwanted|b"] == pytest.approx(1.0)
+    # With unwanted as a positive: its pair with the stayed benign file (0.2 < 0.3) is wrong, 16 of 50.
+    assert got["auc|unwanted_with_malicious|b"] == pytest.approx(1 - 16 / 50)
+
+
+def test_a_resample_is_measured_on_its_own_rows():
+    gold, scores = _slice()
+    got = measure(gold, scores, np.array([0, 0, 2, 4, 4]))
+    assert got["share|accrued|malicious"] == pytest.approx(2 / 3)
+    assert got["share|stayed|benign"] == pytest.approx(1.0)
+    assert np.isnan(got["auc|malicious_vs_unwanted|b"])              # no unwanted row was drawn
+
+
+def test_the_effective_size_of_a_weighted_sample_is_kishs():
+    assert effective_n([2.0] * 5) == pytest.approx(5.0)
+    assert effective_n([1.0, 1.0, 2.0]) == pytest.approx(16 / 6)
+    assert effective_n([]) == 0.0
+
+
+def test_the_bound_of_an_empty_cell_is_the_exact_one():
+    # the largest share p that still shows none of n units 2.5% of the time: (1 - p) ** n = 0.025
+    for n in (9, 24, 100):
+        assert (1 - empty_cell(n)) ** n == pytest.approx(0.025)
+    assert empty_cell(100) == pytest.approx(0.0362, abs=1e-4)
+    assert np.isnan(empty_cell(0))
+
+
+def test_an_empty_cell_gets_the_exact_bound_and_no_interval_read_the_other_way():
+    gold = pd.DataFrame({
+        "group": ["accrued"] * 4 + ["stayed"] * 4,
+        "gold": ["malicious"] * 3 + ["unwanted"] + ["malicious", "benign", "benign", "unwanted"],
+        "program": ["a", "a", "b", "c", "d", "e", "e", "f"],
+        "w": [1.0, 1.0, 1.0, 3.0] + [4.0] * 4,
+    })
+    gold["gold_by_content"] = gold["gold"]
+    scores = {"count": np.arange(8.0), "incumbent": np.arange(8.0)[::-1].copy()}
+    point = measure(gold, scores, np.arange(len(gold)))
+    assert point[f"share|accrued|{BEN}"] == 0.0 and point[f"caught|{BEN}|stayed"] == 1.0
+    stuck = {k: (v, v) for k, v in point.items()}   # what a resample gives a cell it cannot fill
+    by_file = exact_ends(point, stuck, gold, by="file")
+    by_program = exact_ends(point, stuck, gold, by="program")
+    # accrued: weights 1, 1, 1, 3 are 36 / 12 = 3 effective files; its files are 3 programs
+    assert by_file[f"share|accrued|{BEN}"] == pytest.approx((0.0, 1 - 0.025 ** (1 / 3)))
+    assert by_program[f"share|accrued|{BEN}"] == pytest.approx((0.0, 1 - 0.025 ** (1 / 3)))
+    assert by_file["share|accrued|undecidable"][1] == pytest.approx(1 - 0.025 ** (1 / 3))
+    assert by_program["band|undecidable"] == pytest.approx((0.0, 1 - 0.025 ** (1 / 6)))
+    for key in (f"caught|{BEN}|accrued", f"caught|{BEN}|stayed"):
+        assert all(np.isnan(by_file[key]))
+    untouched = f"share|accrued|{MAL}"
+    assert by_file[untouched] == stuck[untouched] and 0 < point[untouched] < 1

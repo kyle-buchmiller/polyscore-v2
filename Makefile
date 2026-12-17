@@ -1,6 +1,6 @@
 .PHONY: help setup lock lint test clean \
-        slice force-static force-bytes force-draw force-submit force-collect inject-draw inject-confirm inject-collect \
-        pe-gate survey base extract compose compose-run draw label gold-draw features split baselines train noise-band calibrate evaluate \
+        slice force-static force-bytes force-draw force-submit force-collect inject-draw inject-confirm inject-collect pool \
+        pe-gate survey base extract compose compose-run draw label gold-draw gold-import features split baselines train noise-band gold calibrate evaluate \
         all rehearsal
 
 VENV ?= .venv
@@ -32,6 +32,10 @@ NOISE_FLAGS     ?=
 # GOLD_FLAGS=--per-group N --band <band> for the gold draw; the default is 100 per group from the contested band.
 # GOLD_FLAGS=--continues <run> tops that run's gold slice up under POLYSCORE_RUN_ID instead of drawing anew
 GOLD_FLAGS      ?=
+# GOLD_IMPORT_FLAGS=--verdicts <table> --signed-off "<who>, <date>" [--content <table>] for the gold import
+GOLD_IMPORT_FLAGS ?=
+# GOLD_READ_FLAGS=--programs <parquet of sha256, program> for the gold reading; --bytes names 00b's bytes.jsonl
+GOLD_READ_FLAGS ?=
 # CALIBRATE_FLAGS=--provisional until grade-3 labels exist
 CALIBRATE_FLAGS ?= --provisional
 # OVERWRITE=--overwrite to replace a stage's outputs; they are written once on purpose
@@ -52,6 +56,11 @@ FRAME            = $(foreach s,$(SLICES),--slice $(s)) $(foreach s,$(TOP_UP_SLIC
                    $(if $(REVIEWED),--reviewed $(REVIEWED),) --max-age-days $(HORIZON_MAX)
 # where sample files are kept, named by sha256, outside the repo; fetched files go to the first
 SAMPLES         ?=
+# the rescan pool (step 0d): the export's folder, the byte reader's record files, and the stage's flags
+# POOL_FLAGS=--allow-unexamined while a band is read in part; --cohort-size N draws at the SS9 shares
+POOL            ?= data/firehose_pool
+POOL_BYTES      ?=
+POOL_FLAGS      ?=
 # the injection arm (step 0c): the sha256 prefixes of the candidate slice, and the phase flags
 INJECT_PREFIX   ?= a
 INJECT_FLAGS    ?=
@@ -109,6 +118,10 @@ inject-confirm:  ## step 0c.2: each candidate's render and VirusTotal signature 
 inject-collect:  ## step 0c.3: the trusted set, written as the arm's base and cohort
 	$(PY) pipeline/00c_inject_known_good.py $(OVERWRITE) collect $(INJECT_FLAGS)
 
+pool:  ## step 0d: a run from the rescan pool -- the base and the run cohort, every file in frame (POOL_BYTES=<records> ...)
+	$(PY) pipeline/00d_pool.py $(OVERWRITE) --pool $(POOL) $(foreach b,$(POOL_BYTES),--bytes $(b)) \
+	    $(if $(REVIEWED),--reviewed $(REVIEWED),) $(POOL_FLAGS)
+
 pe-gate:  ## step 1: the confirmed-PE hash list from OpenSearch, run inside the CLI pod
 	mkdir -p data/pe_confirmed
 	POD=$$(kubectl --context $(KUBE_CONTEXT) -n ai get pods -o name | grep artifact-index-cli-terminal); \
@@ -143,6 +156,9 @@ label:  ## step 6: attach the answer column
 gold-draw:  ## step 6b: the 200-file gold slice to adjudicate, drawn at random from the contested band (GOLD_FLAGS=--per-group N, --continues <run>)
 	$(PY) pipeline/03b_gold_draw.py $(OVERWRITE) $(GOLD_FLAGS)
 
+gold-import:  ## step 6c: the adjudicator's closed verdict table as grade-3 rows (GOLD_IMPORT_FLAGS=--verdicts <table> --signed-off ...)
+	$(PY) pipeline/03c_gold_import.py $(OVERWRITE) $(GOLD_IMPORT_FLAGS)
+
 features:  ## step 7: build the feature matrix (and the control sample's)
 	$(PY) pipeline/04_features.py $(OVERWRITE)
 
@@ -157,6 +173,9 @@ train:  ## step 10: the three comparisons, tuned on validate
 
 noise-band:  ## step 10b: the seed-reshuffle noise band, per band at T (NOISE_FLAGS=--repeats N --folds K)
 	$(PY) pipeline/07b_noise_band.py $(NOISE_FLAGS)
+
+gold:  ## step 10c: the cheap label and the scorers against the gold verdicts -- by hand, not part of `all` (GOLD_READ_FLAGS=--programs ...)
+	$(PY) pipeline/07c_gold.py $(GOLD_READ_FLAGS)
 
 calibrate:  ## step 11: fit the calibrator and the combiner (CALIBRATE_FLAGS=--provisional until grade-3 labels)
 	$(PY) pipeline/08_calibrate.py $(CALIBRATE_FLAGS)
