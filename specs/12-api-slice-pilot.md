@@ -1,15 +1,15 @@
-# 12 · The API slice — the pilot's source while the replica is out of reach
+# 12. The API slice — the pilot's source while the replica is out of reach
 
-## Scope
+**Scope**
 
 How the pilot gets prod data through the **public API** instead of the read replica:
 what one slice is, why a sha256 prefix is a sample, what the metadata index can and
 cannot say about a scan, the survey that sizes the slice, and the deviations from the
-SQL path this source forces. The SQL path ([09](./09-extraction-runbook.md)) stays the
+SQL path this source forces. The SQL path ([09](./09-extraction-runbook.md#Extraction-runbook)) stays the
 full-window source, and the exporter ticket DN-8712 is what retires this one. Decision:
 [0013](../decisions/0013-pilot-data-from-the-public-api.md).
 
-## Invariants
+**Invariants**
 
 - **A slice is a uniform sample with an exact inclusion probability.** sha256 is
   uniform, so the files whose hash starts with a given `k` hex characters are a random
@@ -17,7 +17,7 @@ full-window source, and the exporter ticket DN-8712 is what retires this one. De
   manifest; nothing downstream estimates it.
 - **The slice never enumerates the frame.** The server applies the prefix as a filter.
   The frame's size is `n / pi`, not a count of anything.
-- **The index is the source of per-scan facts here, by exception to [02](./02-data.md).**
+- **The index is the source of per-scan facts here, by exception to [02](./02-data.md#Data).**
   That spec says Postgres, never the index, for verdict rows, because the index keeps one
   document per file and overwrites it. The exception is bounded to what the document
   holds immutably: the first scan is written once; the latest scan is whatever it was at
@@ -61,7 +61,7 @@ each; the cursor is opaque and the walk resumes from the last cached page.
    vector by name and records it; the full render (`/v3/instance?id=`) carries ids, bids
    and masks, at 6.5 MB a call, and is fetched only for a drawn cohort if a stage needs them.
 4. **No `scan_config`.** Provenance is unknown for every row, so the reference population
-   ([01 § 1](./01-estimand.md)) cannot be separated from feeds: **calibration (08) does not
+   ([01 § 1](./01-estimand.md#The-estimand)) cannot be separated from feeds: **calibration (08) does not
    run on an API-sourced base**, the provenance guard in 06 reports n/a, and both resume
    once the field is exported (DN-8712) or rendered.
 5. **Two counts of "definite".** The index's `detections.total`, which the draw bands on, is
@@ -77,7 +77,7 @@ each; the cursor is opaque and the walk resumes from the last cached page.
 6. **A different sampling rule.** The SQL path samples by `hashtext(sha256) % 100`; the
    slice by hex prefix. Both are uniform; a base records which one it used.
 
-## The survey (`pipeline/00_api_slice.py`)
+## The survey (pipeline/00_api_slice.py)
 
 One slice over one window, then the numbers that size the pilot:
 
@@ -87,10 +87,10 @@ One slice over one window, then the numbers that size the pilot:
   the full frame by `1/pi`;
 - the gap to the latest scan (p10, p50, p90) and the definite-verdict count at T;
 - the band histogram at T among the labellable, with the SS9 fill arithmetic from
-  [01 § 9](./01-estimand.md), and the prefix length a 10k cohort would need from this
+  [01 § 9](./01-estimand.md#The-estimand), and the prefix length a 10k cohort would need from this
   window alone.
 
-Outputs: `data/api_slice/<start>_<end>_<prefix>.parquet` with its manifest (stage
+Outputs\: `data/api_slice/<start>_<end>_<prefix>.parquet` with its manifest (stage
 `00_api_slice`, the query, `pi`, pages, calls, seconds), raw pages under
 `data/api_slice/.cache/<key>/`, and `data/reports/api_slice_<key>.txt`.
 
@@ -100,7 +100,7 @@ Outputs: `data/api_slice/<start>_<end>_<prefix>.parquet` with its manifest (stag
 50,241 documents in 168 pages, 202 s, one call per page. The `a1b` slice of the same month
 (3,074 documents, 15 s) agrees on every share.
 
-| | |
+| &nbsp; | &nbsp; |
 |---|---|
 | first instance unscanned (`STORED`, a scan later) | 30.5%; the scan follows p50 1.0 d later, p90 6.8 d, 5.4% after 30 d or more |
 | scanned at the first instance | 69.5%; `first_scan.created` equals `artifact.created` for all of them |
@@ -119,7 +119,7 @@ three. `first_scan` is the first *instance* of any state and `latest_scan` the l
 **2026-11-09, the first post-fix month** (`[2026-09-08, 2026-10-08)`, prefix `a1`): 133,502
 documents in 446 pages, 483 s; 32–62 days of exposure at pull time.
 
-| | |
+| &nbsp; | &nbsp; |
 |---|---|
 | never scanned (`STORED` first and last) | 60.9% of documents: the post-fix index holds stored-only files, which the pre-fix index did not |
 | first instance unscanned, scanned later | 3.8% |
@@ -131,7 +131,7 @@ documents in 446 pages, 483 s; 32–62 days of exposure at pull time.
 
 **The two months agree once coverage is understood.** May's 12.9M-file frame is the scanned
 files alone: the pre-fix index was written on scan completion, so "37% populated, biased
-toward analysed files" ([09](./09-extraction-runbook.md)) is the scanned share of stored PE
+toward analysed files" ([09](./09-extraction-runbook.md#Extraction-runbook)) is the scanned share of stored PE
 files. September's 34.2M adds the 61% that are stored without a bounty. **About 13M scanned
 public PE files a month** is the number to plan with, and `pefile.imphash:*` alone does not
 mean scanned: the survey's test is `first_scan.detections.total > 0`.
@@ -142,7 +142,7 @@ days, and the few seen were consensus-malicious at T. A month's whole scanned fr
 π = 1, yields of order 10³ labellable files at any horizon; a 10k cohort at the SS9 shares is
 out of reach of natural rescans in the public community by any data path. The slice remains
 the frame-and-draw source; the label source is the open question in
-[99](./99-open-questions.md).
+[99](./99-open-questions.md#Open-questions).
 
 ## Arbitration as a label source: measured, not usable as deployed
 
@@ -170,7 +170,7 @@ public file at T + 14 d, already paid for, with the votes already exposed. What 
 a roster of arbiters that answer and whose knowledge moves in two weeks. That is the
 alternative to a separate rescanner recorded on DN-8721.
 
-## Forced rescans (`pipeline/00b_force_rescan.py`)
+## Forced rescans (pipeline/00b_force_rescan.py)
 
 The label the slice cannot provide is forced ([0014](../decisions/0014-forced-rescans-for-the-training-arm.md)).
 
@@ -243,7 +243,7 @@ The label the slice cannot provide is forced ([0014](../decisions/0014-forced-re
   after them (§ The walk, and a top-up slice).
 
 **Run `forced-a`, 2026-11-09, topped up 2026-11-10.** Drawn 9,500 from the two post-fix
-slices (`a1` + `a0`, π_base = 1/128): contested 4,500, leaning malicious 1,500, leaning clean
+slices (`a1` + `a0`, π\_base = 1/128): contested 4,500, leaning malicious 1,500, leaning clean
 1,500, consensus malicious 1,000, consensus clean 1,000; no band under-filled. Submitted at
 one a second over 2 h 57 min: 9,444 accepted on the first pass, 25 transient network failures
 accepted on the retry, 31 refused with `400` for files over the size cap. The cap then became
@@ -252,7 +252,7 @@ replacements (15 contested, 8 consensus clean, 8 leaning clean), rescanned the n
 forced window closed within a minute of its POST; the renders were read back in passes behind
 the submission at three a second, about 19,000 calls in all.
 
-Collected: 9,500 labelled, 288,274 assertion rows. Label gap p10 37.7, p50 53.7, p90 59.9,
+Collected\: 9,500 labelled, 288,274 assertion rows. Label gap p10 37.7, p50 53.7, p90 59.9,
 max 63.0 days; 13 definite verdicts at the label scan (p50) against 14 at T, from the same 16
 answering engines. Re-banded from the render's counts the base is contested 48.0%, leaning
 malicious 15.9%, leaning clean 16.2%, consensus malicious 11.4%, consensus clean 8.5%: the
@@ -303,8 +303,8 @@ reproduce 0016's table (0.727 / 0.581 / 0.589). On validate alone the count read
 of them hold more than half, which is why the gate reads the larger frame. The coverage
 probe holds the clean band out (0.816; contested 0.669, leaning 0.693). The models on
 validate, per band (clean / contested / leaning malicious): (a) 0.392 / 0.701 / 0.662, (b)
-0.472 / 0.729 / 0.763, (c) 0.547 / 0.716 / 0.795, (b_verdicts) 0.397 / 0.731 / 0.757,
-(b_random) 0.878 / 0.800 / 0.840. **In the contested band the models beat the count by
+0.472 / 0.729 / 0.763, (c) 0.547 / 0.716 / 0.795, (b\_verdicts) 0.397 / 0.731 / 0.757,
+(b\_random) 0.878 / 0.800 / 0.840. **In the contested band the models beat the count by
 0.35 on the same frame** (0.73 against 0.36; 0.15 against the train + validate reading),
 which is the proceed condition up to the noise band §11's stability runs have not yet
 measured; the leaning band says the same on 61 rows; the clean band's number is not quoted
@@ -332,7 +332,7 @@ inherited when it read the count at 0.362. Two readings of the same rule therefo
 the record: the time-honest temporal split, where (b) and (c) tie near 0.72 in the
 contested band, and the time-mixed cross-validation, where (c) reaches 0.86 and (b) 0.70
 — the trees' extra lead is partly calendar structure the temporal split refuses, the same
-optimism (b_random) prices. The gate reads the temporal number for the level and the
+optimism (b\_random) prices. The gate reads the temporal number for the level and the
 cross-validation for the band; §8's proceed condition holds on both.
 
 **The gold slice drawn, 2026-11-12** (`03b_gold_draw.py`, seed 20260922, from the contested
@@ -384,7 +384,7 @@ capture out. Any one tell makes a file a memory image. The counts are over the 2
 files examined for run `forced-c`, which was drawn under `image_bytes.RULES_VERSION` 9;
 *alone* is the files that show no other tell. Version 13 gives every one of those files the
 same verdict and the same tells. It reads one more fact, a signature's digest, and changes
-only [what one file can say](#what-one-file-can-say).
+only [what one file can say](#What-one-file-can-say).
 
 | Tell | What the bytes show | Files | Alone |
 |---|---|---|---|
@@ -609,7 +609,7 @@ no general form:
 - An image stored at its RVAs with data after it is kept: 406 examined files with no tell,
   304 of them drawn. A packer's stub can be built in that layout with its payload after
   it, and a program can write its own image out that way to run again. Either is a file
-  presented to run. See [What one file can say](#what-one-file-can-say).
+  presented to run. See [What one file can say](#What-one-file-can-say).
 
 ### What one file can say
 
@@ -700,7 +700,7 @@ the frame rule takes them. 161 carry the CAPE sandbox's section, 120 an added se
 that nothing read keeps the loader from starting it. It does not say the file runs: nothing
 here is executed. The analyzer port (DN-8811) mirrors `single_file` at `RULES_VERSION` 13.
 Whether a rebuilt capture that a sandbox wrote should count as one a person made is open in
-[99](./99-open-questions.md).
+[99](./99-open-questions.md#Open-questions).
 
 ### What the index fields say
 
@@ -717,7 +717,7 @@ directions:
 | `memory_layout` | every section that has bytes has `raw_size == virtual_size`, and either a raw size is off the 512-byte grid or the file ends exactly where the image does | 11,870 | 11,484 | 333 | 53 |
 | `relocated_exe_32` | a `PE32` EXE whose base is neither `0x400000` nor `0x10000000` | 864 | 713 | 133 | 18 |
 | `runtime_base_64` | image base at or above `0x7FF000000000`; the base is `lief.entrypoint − exiftool.entrypoint` | 100 | 100 | 0 | 0 |
-| none: the file stays | | 11,160 | 2,856 | 7,837 | 445 |
+| none: the file stays | &nbsp; | 11,160 | 2,856 | 7,837 | 445 |
 
 (22 of the files that stay are not read as a PE.) The index rule removed 537 files that are
 not memory images by their bytes, and passed 2,856 that are, a quarter of the files it
@@ -786,7 +786,7 @@ test fold, as before. Baseline 3 within band on train + validate: clean 0.584, c
 range. The coverage probe holds no band out (clean 0.637, contested 0.700, leaning
 malicious 0.621); on `forced-a` it held the clean band out at 0.816. The models on validate,
 per band (clean / contested / leaning malicious): (a) 0.507 / 0.759 / 0.861, (b) 0.554 /
-0.787 / 0.882, (c) 0.567 / 0.887 / 0.874, (b_verdicts) 0.494 / 0.769 / 0.873, (b_random)
+0.787 / 0.882, (c) 0.567 / 0.887 / 0.874, (b\_verdicts) 0.494 / 0.769 / 0.873, (b\_random)
 0.734 / 0.851 / 0.921, against the count's 0.537 / 0.640 / 0.520 on the same rows.
 
 **The noise band on `forced-b`** (5 repeats × 5 family-grouped folds over the 8,952
@@ -845,7 +845,7 @@ not in the cohort. Version 9 added the entry point the file does not store, afte
 reading of the files that review had left open. That review's table holds 9,428 of the
 cohort's 9,500 files. The other 72 were read by hand afterwards, and that reading found
 the 304 cohort files stored at their RVAs with data after the image
-([What one file can say](#what-one-file-can-say)). The frame rule keeps them. Versions 11
+([What one file can say](#What-one-file-can-say)). The frame rule keeps them. Versions 11
 to 13 changed the one-file label only, so the draw stands as version 9 made it.
 
 **1,949 rescans**, at one a second, in five batches (UTC): 139 on 2026-11-19 from 23:58,
@@ -864,8 +864,8 @@ before. Baseline 3 within band on train + validate: clean 0.597, contested 0.656
 malicious 0.523, consensus malicious 0.957, every gated band in §8's proceed range. The
 coverage probe holds no band out (clean 0.642, contested 0.691, leaning malicious 0.615).
 The models on validate, per band (clean / contested / leaning malicious): (a) 0.519 /
-0.760 / 0.826, (b) 0.589 / 0.774 / 0.842, (c) 0.622 / 0.880 / 0.825, (b_verdicts) 0.551 /
-0.767 / 0.840, (b_random) 0.568 / 0.833 / 0.882, against the count's 0.560 / 0.639 / 0.494
+0.760 / 0.826, (b) 0.589 / 0.774 / 0.842, (c) 0.622 / 0.880 / 0.825, (b\_verdicts) 0.551 /
+0.767 / 0.840, (b\_random) 0.568 / 0.833 / 0.882, against the count's 0.560 / 0.639 / 0.494
 on the same rows.
 
 **The noise band on `forced-c`** (5 repeats × 5 family-grouped folds over the 9,447
@@ -905,7 +905,7 @@ measures the gap over the count only.
 
 **The gold slice of `forced-c`, 2026-11-23: `forced-a`'s slice topped up**
 (`03b_gold_draw.py --continues forced-a`, seed 20260922;
-[04 § Stage contracts](./04-pipeline.md#stage-contracts)). 140 of the 200 files of
+[04 § Stage contracts](./04-pipeline.md#Stage-contracts)). 140 of the 200 files of
 `forced-a`'s slice are memory images and out of frame. The other 60 stay, each in the group
 it was drawn in, and 140 files are drawn from the contested band of `forced-c`: 200 files,
 100 per group, no rescan. No file of the band changed group between the two draws, and the
@@ -919,14 +919,14 @@ the slice is under adjudication.
 
 **The gold verdicts of `forced-c`: closed 2026-12-01, the reading fixed before the join.**
 The 200 files were analysed statically between 2026-11-23 and 2026-11-28 under the
-conventions of [03 § How the gold slice is adjudicated](./03-labels.md#how-the-gold-slice-is-adjudicated):
+conventions of [03 § How the gold slice is adjudicated](./03-labels.md#How-the-gold-slice-is-adjudicated):
 one verdict for each group of files that are the same program, with a check of every
 member's own bytes, and one verdict per file elsewhere. 123 rows carry a written case for
 another label. Kyle Buchmiller reviewed those and signed the table off as recorded on
 2026-12-01: 77 `malicious`, 69 `unwanted`, 35 `undecidable`, 19 `benign`. 34 of the
 `undecidable` files cannot start and carry a label by content beside the verdict. The
-reading of stage 07c ([04 § Stage contracts](./04-pipeline.md#stage-contracts),
-[05 § Reading the gold slice](./05-evaluation.md#reading-the-gold-slice)) was written the
+reading of stage 07c ([04 § Stage contracts](./04-pipeline.md#Stage-contracts),
+[05 § Reading the gold slice](./05-evaluation.md#Reading-the-gold-slice)) was written the
 same day, before a verdict was joined to a group or a label. The program table the stage
 is given is the one the by-program readings above used: largest section and size, joined
 by fuzzy hash within 30, built outside the pipeline. One check is still open and would be
@@ -952,8 +952,8 @@ and by whole program.
    hold: `malicious` 0.420 [0.336, 0.508] [0.254, 0.617], `unwanted` 0.274 [0.202, 0.349]
    [0.115, 0.472], `undecidable` 0.167 [0.104, 0.234] [0.033, 0.332], `benign` 0.139
    [0.082, 0.203] [0.029, 0.312].
-3. *The scorers against gold*, 77 `malicious` files in 31 programs against 19 `benign` in
-   9. The count 0.701 [0.568, 0.814] [0.442, 0.843]. The incumbent 0.563 [0.413, 0.702]
+3. *The scorers against gold*, 77 `malicious` files in 31 programs against 19 `benign`
+   in 9. The count 0.701 [0.568, 0.814] [0.442, 0.843]. The incumbent 0.563 [0.413, 0.702]
    [0.261, 0.748]. (b) 0.331 over the repeats (0.318 to 0.337), on its mean rank 0.333
    [0.215, 0.472] [0.165, 0.565]. (c) 0.436 (0.388 to 0.514), on its mean rank 0.439
    [0.308, 0.586] [0.263, 0.730]. The gap over the count: the incumbent −0.138
@@ -1019,7 +1019,7 @@ bound there since its third run, which changed no other number. The access log h
 lines: three runs of the stage (the second added the per-file table, the third the exact
 bound) and one for the side readings and the recomputations.
 
-## The injection arm (`pipeline/00c_inject_known_good.py`)
+## The injection arm (pipeline/00c_inject_known_good.py)
 
 Decision [0015](../decisions/0015-injection-arm-from-the-index-authenticode-and-virustotal.md).
 The index carries the lief analyzer's Authenticode result on every PE scan since DN-8374
@@ -1064,7 +1064,7 @@ submission and blocked from rescans (artifact-index `specs/05-known-good.md`).
 assertions in the `feature` role only. The run file is `data/runs/<run>/injected.parquet`,
 beside the cohort and not merged into it: every stage from 02 on weights by `1/pi`, and
 admitting the arm — an attested branch in 03, the injected-vs-organic probe in 06, NaN-safe
-weights — is the change recorded in [`99`](./99-open-questions.md). The quota: 500
+weights — is the change recorded in [`99`](./99-open-questions.md#Open-questions). The quota: 500
 VirusTotal lookups a day and 240 an hour on the key in use, so `confirm` runs in daily
 slices and resumes.
 
@@ -1104,7 +1104,7 @@ at this trust rate, so a 500-row arm needs a larger draw from the same frame.
 
 ## Relation to the other sources
 
-| | SQL path (09) | API slice (this) | Exporter (DN-8712) |
+| &nbsp; | SQL path (09) | API slice (this) | Exporter (DN-8712) |
 |---|---|---|---|
 | Needs | cluster access | an API key | the exporter shipped |
 | Frame | complete, by `completed` | sampled, by first scan | complete, by `created` |

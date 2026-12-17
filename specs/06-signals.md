@@ -1,12 +1,12 @@
-# 06 — Signals and the combiner
+# 06. Signals and the combiner
 
-## Scope
+**Scope**
 
 What a signal is, how signals reach the score, and the contract the combiner honours.
 Covers the two signal families that exist today — Authenticode/signature and sandbox —
 and the rules any future family must follow.
 
-## Invariants
+**Invariants**
 
 - **A signal is an observation, not a score.** Its producer never sets its weight.
 - The composition is **fitted, not asserted**. A hand-picked multiplier is banned.
@@ -16,9 +16,7 @@ and the rules any future family must follow.
   exception to "fitted", applied after the combiner, reported as a rule, and checked against
   outcomes like any other band.
 
----
-
-## Rendered as a diagram
+**Rendered as a diagram**
 
 The serving half of [**Build and Serve**](https://claude.ai/artifact/EHDK37N6ZgJ8EjpHaa5wKZ) draws this path end to end — upload,
 analyzers and bounty in parallel, reveal, the evidence document, base model, combiner,
@@ -28,7 +26,7 @@ are this spec.
 That page is a **rendering of this spec, not a second source of truth.** If they disagree,
 this file wins. Link is internal and privately shared.
 
-## 1 · Why a combiner rather than a boost
+## 1. Why a combiner rather than a boost
 
 `polyscore` must remain a single number: customers have integrations that read one field
 and threshold on it, and that constraint is not negotiable. The question is only where
@@ -72,9 +70,7 @@ quarters the score is a hand-tuned aggregate again. A signal record may carry th
 producer's own *confidence in the observation* — "this cert chain is broken, 0.99" — but
 never a claim about maliciousness.
 
----
-
-## 2 · The signal record
+## 2. The signal record
 
 ```json
 {
@@ -87,14 +83,12 @@ never a claim about maliciousness.
 ```
 
 `observed_at` is load-bearing: it is what the as-of rule in
-[`02-data.md`](./02-data.md) checks against the scoring moment.
+[`02-data.md`](./02-data.md#Data) checks against the scoring moment.
 
 There is deliberately no `severity` and no `weight`. Severity is a presentation concern
 and may be derived from the fitted coefficient; it is not an input.
 
----
-
-## 3 · Presence, absence, and coverage tiers
+## 3. Presence, absence, and coverage tiers
 
 Absence is not one thing, and collapsing it is how the 0.3346 constant happened — there,
 "said clean", "said nothing" and "unknown engine" all became `0.0`. The same mistake is
@@ -125,15 +119,13 @@ a combiner per tier. That keeps it a data-driven decision rather than an archite
 guess, and it avoids committing scarce adjudicated labels to a split that may not be
 needed.
 
----
-
-## 4 · Signature signals (available today)
+## 4. Signature signals (available today)
 
 DN-8374 landed Authenticode verification via LIEF. It does not assert "stolen" — no such
 determination exists in the platform — but it produces structured facts an analyst can
 reason from, and a combiner can weight.
 
-Available: `lief.signature_tags`, `chain_of_trust.{chain_verified, chain_flags, reason,
+Available\: `lief.signature_tags`, `chain_of_trust.{chain_verified, chain_flags, reason,
 trusted_by_bundle}`, `check_flags`, and per-certificate `{subject, issuer, serial_number,
 sha1, sha256, valid_from, valid_to, is_ca, key_type, rsa_key_size, signature_algorithm}`.
 
@@ -164,9 +156,7 @@ That derived reputation is engine-adjacent and carries the usual caveat, so it i
 **feature**, never a label — but it is the cheapest route to the capability the bosses
 asked for.
 
----
-
-## 5 · Sandbox signals — four problems and their handling
+## 5. Sandbox signals — four problems and their handling
 
 Sandbox behaviour is the most genuinely *independent* evidence available, because it is a
 different modality: what the file did, not what somebody thought of it. It is also the
@@ -183,12 +173,12 @@ is therefore close to zero, and roughly 3.9% of a day's artifacts are sandboxed 
 question *"given that it was detonated, what did it do?"* is legitimate — the selection
 has already happened and we are conditioning on it, not learning from it.
 
-> **Recommendation, and the highest-leverage thing on this page.** Add a **small random
-> detonation arm** — a fixed fraction of artifacts detonated regardless of family
-> resolution. Without it, sandbox evidence can only ever inform artifacts engines already
-> flagged, which is the region where the score matters least. With it, sandbox becomes
-> usable across the whole population and supplies genuinely independent evidence in the
-> uncertain middle. It is a platform change, it is small, and nothing else unlocks this.
+Note: **Recommendation, and the highest-leverage thing on this page.** Add a **small random
+detonation arm** — a fixed fraction of artifacts detonated regardless of family
+resolution. Without it, sandbox evidence can only ever inform artifacts engines already
+flagged, which is the region where the score matters least. With it, sandbox becomes
+usable across the whole population and supplies genuinely independent evidence in the
+uncertain middle. It is a platform change, it is small, and nothing else unlocks this.
 
 ### Problem 2 — timing. Results arrive after the scoring moment.
 
@@ -203,7 +193,7 @@ t1  report lands    re-run the COMBINER only         ->  polyscore v2   tier: wi
 
 The base model is not re-run — only the fifteen-parameter combiner, which is cheap. Score
 observations are already append-only and versioned per
-[`04-pipeline.md`](./04-pipeline.md) and rebuild item 10, so a second observation is the
+[`04-pipeline.md`](./04-pipeline.md#Pipeline) and rebuild item 10, so a second observation is the
 normal case rather than an exception. Every observation carries `scored_at`,
 `model_version`, `combiner_version` and its coverage tier, and exports pin the observation
 they rendered.
@@ -255,9 +245,7 @@ whenever an upstream rule set updates, with no change to anything in this repo.
 Aggregate scores may be carried in `components` for human drill-down. They are not
 combiner inputs without a recorded decision saying why.
 
----
-
-## 6 · Output schema
+## 6. Output schema
 
 ```json
 {
@@ -285,9 +273,7 @@ diagnosing which half moved when the score changes.
 Rank derives from `polyscore` — and per decision 0001, ranking uses the **raw** combiner
 score at full precision, never the rounded or display value.
 
----
-
-## 7 · Adding a new signal family
+## 7. Adding a new signal family
 
 Four things, before any code:
 
@@ -303,15 +289,15 @@ Then refit the combiner and compare reliability per coverage tier before and aft
 signal that does not move calibration is not free: it costs a parameter and an
 explanation.
 
----
-
-## 8 · Required output bands on signature state
+## 8. Required output bands on signature state
 
 Leadership requirement, received 2026-11-06 after the project review. Verbatim:
 
-> anything below 0.33 has a valid signature of some type
-> 0.0 if it's from microsoft, nsrl, or another trusted source
-> 0.1 if it's vendor signed
+<blockquote>
+anything below 0.33 has a valid signature of some type
+0.0 if it's from microsoft, nsrl, or another trusted source
+0.1 if it's vendor signed
+</blockquote>
 
 Read as three rules on `polyscore`, the number *after* the combiner:
 
@@ -342,7 +328,7 @@ absence of detection earns that much and no more; only evidence *for* the file e
 - "valid signature" means DN-8374's `chain_verified` with `trusted_by_bundle` — not
   `self_signed`, not `BAD_SIGNATURE`. Whether a weak digest or an expired-but-countersigned
   chain still counts is owed. The trusted-source list does not exist as a corpus yet
-  (R9 in [`07-requests.md`](./07-requests.md)); Microsoft and NSRL are its first entries.
+  (R9 in [`07-requests.md`](./07-requests.md#Requests)); Microsoft and NSRL are its first entries.
 
 The calibrated-probability contract (0001) holds unchanged above 0.33. The open items are
-listed in [`99-open-questions.md`](./99-open-questions.md).
+listed in [`99-open-questions.md`](./99-open-questions.md#Open-questions).

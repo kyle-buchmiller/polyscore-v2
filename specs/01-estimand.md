@@ -1,20 +1,18 @@
-# 01 — The estimand
+# 01. The estimand
 
-## Scope
+**Scope**
 
 The eleven decisions that define what the number means. **Frozen.** Changing any of
 them invalidates every result produced under the old version; bump the version at the
 bottom and record the change in `decisions/`.
 
-## Invariants
+**Invariants**
 
 - Written **before** any code, and not revised to suit a result.
 - Every metric, gate and support answer elsewhere in this repo is defined relative to this file.
 - A result quoted without naming the estimand version it was produced under is not a result.
 
----
-
-## 1 · Reference population
+## 1. Reference population
 
 **Which files is this number a probability about?**
 
@@ -40,20 +38,20 @@ directions, and nothing distinguishes them. It is also the weighting that makes 
 sentence literally true — the promise is "X% of *files* like this," not "X% of lookups
 like this."
 
-> **Known gap — files customers hold but never submitted.** A customer who finds a file
-> on their network hash-searches first, and uploads only if the search misses, *and*
-> policy permits, *and* they still choose to. Submissions are therefore approximately
-> `novel ∩ suspicious-enough-to-justify-the-paperwork`, and any file already in PolySwarm
-> is invisible to this frame even while sitting on a customer's disk — yet we serve a
-> score for it on every hash lookup. The frame describes what we *store*, not what we
-> *answer for*.
->
-> This does not bind on the pilot. Per [`0004`](../decisions/0004-labels-time-separated-for-the-pilot.md)
-> the pilot's labels are grade 1 and may never calibrate, and the reference population is
-> the denominator for *calibration*. Settle it before calibration is real, not before
-> training is. The candidate fix — membership by lookup-or-submission, counted once, the
-> log answering "did anyone ask about this file" and never "how often" — is recorded in
-> [`08-future-work.md`](./08-future-work.md).
+Note: **Known gap — files customers hold but never submitted.** A customer who finds a file
+on their network hash-searches first, and uploads only if the search misses, *and*
+policy permits, *and* they still choose to. Submissions are therefore approximately
+`novel ∩ suspicious-enough-to-justify-the-paperwork`, and any file already in PolySwarm
+is invisible to this frame even while sitting on a customer's disk — yet we serve a
+score for it on every hash lookup. The frame describes what we *store*, not what we
+*answer for*.
+
+Note: This does not bind on the pilot. Per [`0004`](../decisions/0004-labels-time-separated-for-the-pilot.md)
+the pilot's labels are grade 1 and may never calibrate, and the reference population is
+the denominator for *calibration*. Settle it before calibration is real, not before
+training is. The candidate fix — membership by lookup-or-submission, counted once, the
+log answering "did anyone ask about this file" and never "how often" — is recorded in
+[`08-future-work.md`](./08-future-work.md#Future-work).
 
 ### How this is enforced
 
@@ -73,7 +71,7 @@ reliability diagram, and be wrong by a constant. Worth closing.
 Because the calibrator is a separate 1-in-1-out artifact, **several can exist over one
 model with no retraining** — each is two more floats. That makes per-file-type, per
 coverage tier, per-population and even **per-customer** calibration reachable
-([`08-future-work.md`](./08-future-work.md) F3, F4), tailoring what the number means to
+([`08-future-work.md`](./08-future-work.md#Future-work) F3, F4), tailoring what the number means to
 the population a given consumer actually sees.
 
 Three things bound it:
@@ -98,12 +96,12 @@ measurement rather than an architectural guess.
 *This section describes how §1 is enforced and does not change what §1 decides, so it
 carries no version bump.*
 
-> **Date caveat.** Until early September 2026 an artifact only reached the metadata
-> index if something *came back* about it. A cohort drawn from the historical index
-> over-represents successfully-analysed files, which is the opposite of what the
-> negative class needs. Prefer a window after **2026-09-08**, or state the skew here.
+Note: **Date caveat.** Until early September 2026 an artifact only reached the metadata
+index if something *came back* about it. A cohort drawn from the historical index
+over-represents successfully-analysed files, which is the opposite of what the
+negative class needs. Prefer a window after **2026-09-08**, or state the skew here.
 
-## 2 · Scoring moment
+## 2. Scoring moment
 
 **At what instant is the evidence frozen?**
 
@@ -114,7 +112,7 @@ comparable to the incumbent, and engine evidence is naturally complete. A real-t
 variant (submission + 15 min) is a genuinely different and harder prediction problem;
 it is deferred, not dismissed.
 
-## 3 · Label definition
+## 3. Label definition
 
 **What does "malicious" mean?**
 
@@ -150,7 +148,7 @@ that reads the *level* at the horizon restates the level at T: the count of mali
 engines at T scored 0.999 AUC against it. The pilot's label therefore reads **movement**
 ([`0016`](../decisions/0016-convergence-label-and-within-band-gate.md)), over the engines
 that gave a definite verdict at both scans so that turnover cannot pass for revision
-([`03-labels.md`](./03-labels.md) § What actually changes). With `m_L` the malicious share
+([`03-labels.md`](./03-labels.md#Labels) § What actually changes). With `m_L` the malicious share
 over the definite verdicts at the label scan and `Δm` the change in that share over the
 engines present at both:
 
@@ -173,9 +171,9 @@ negative class in the contested region, from "went clean", which does not happen
 the horizon, to "did not converge", which the horizon can show. The grade stays 1.
 
 Full taxonomy, the fold map and the rate denominators in
-[`03-labels.md`](./03-labels.md).
+[`03-labels.md`](./03-labels.md#Labels).
 
-## 4 · Horizon
+## 4. Horizon
 
 **Malicious as of when?**
 
@@ -212,12 +210,12 @@ case is selection on *outcome given features*: someone rescanned because they al
 it was bad in a way the T-features do not show. That cannot be reweighted away, because it
 cannot be seen. It can only be **bounded empirically**, which is the validation arm's job.
 
-> **Measured 2026-10-05, prod, six days:** ~360 natural rescans/day, **~90% from a single
-> `plan:other` account in ~500-per-day batches**, with enterprise contributing a steady
-> ~23/day underneath. So "natural rescans" is, today, mostly one actor's job — its criteria
-> for what to rescan *are* the training arm's selection. The provenance probe should
-> predict `plan` as well as `provenance`; and identifying that account is on
-> [`99-open-questions.md`](./99-open-questions.md).
+Note: **Measured 2026-10-05, prod, six days:** ~360 natural rescans/day, **~90% from a single
+`plan:other` account in ~500-per-day batches**, with enterprise contributing a steady
+~23/day underneath. So "natural rescans" is, today, mostly one actor's job — its criteria
+for what to rescan *are* the training arm's selection. The provenance probe should
+predict `plan` as well as `provenance`; and identifying that account is on
+[`99-open-questions.md`](./99-open-questions.md#Open-questions).
 
 **What the base does and does not contain.** The base pull keeps only artifacts that
 *have* a natural label scan in bound (`01_extract.py` keeps only frame rows the label chunk labelled), so §9's
@@ -268,23 +266,23 @@ difficulty — the worst available shape for it, and a reason to stop.
 The T+180 re-check is a **separate** measurement rather than a wider window: churn is the
 thing being measured, so it cannot also be absorbed into the label. It is computed over
 **engines present at both moments only** — an engine that merely showed up late is not a
-revised opinion ([`03-labels.md`](./03-labels.md)).
+revised opinion ([`03-labels.md`](./03-labels.md#Labels)).
 
-> **This horizon is what constrains A to recent artifacts**, and it is not repairable by
-> choosing a different T. An artifact first seen five years ago, rescanned today, yields a
-> T+1825 label; and two scans thirty days apart in its third year give a clean gap and a
-> near-worthless label, because accrual is front-loaded and by then the verdicts have
-> stopped moving. The alternative — a **stability-based** label criterion that can use aged
-> artifacts — is drafted as [Estimand B](./10-estimand-b-settled-state.md) and run as an
-> explicit comparison ([`0009`](../decisions/0009-a-second-estimand-for-aged-artifacts.md)),
-> not as a replacement. A's churn rate is what should set B's convergence parameters, so
-> **A runs first.**
+Note: **This horizon is what constrains A to recent artifacts**, and it is not repairable by
+choosing a different T. An artifact first seen five years ago, rescanned today, yields a
+T+1825 label; and two scans thirty days apart in its third year give a clean gap and a
+near-worthless label, because accrual is front-loaded and by then the verdicts have
+stopped moving. The alternative — a **stability-based** label criterion that can use aged
+artifacts — is drafted as [Estimand B](./10-estimand-b-settled-state.md#Estimand-B-settled-state-labels-over-a-decade) and run as an
+explicit comparison ([`0009`](../decisions/0009-a-second-estimand-for-aged-artifacts.md)),
+not as a replacement. A's churn rate is what should set B's convergence parameters, so
+**A runs first.**
 
 *Practical note.* The training arm needs no rescan — it draws from scans that already
 happened. The validation arm uses `ai instance rescan <start> <end>` with start/end as
 **timestamps**, one tranche per day, and harvests after the horizon.
 
-## 5 · Split policy
+## 5. Split policy
 
 **How is the data divided so the test is honest?**
 
@@ -296,7 +294,7 @@ The naive random split is **also computed and reported, clearly labelled optimis
 The gap between the two is a deliverable: it is the honest measure of how much apparent
 performance was memorisation.
 
-## 6 · Primary metric
+## 6. Primary metric
 
 **Which single number decides whether this worked?**
 
@@ -313,7 +311,7 @@ measures agreement with our own label rule, not calibration.
 **Accuracy is never the headline.** The 2023 model reported 0.9628; answering
 "malicious" every time scored 0.9666 on the same data.
 
-## 7 · Baselines
+## 7. Baselines
 
 **What must the number beat to mean anything?**
 
@@ -326,7 +324,7 @@ Printed first, always, so the model's number never appears alone.
 | 3 | **Count of engines asserting malicious at T** | **the one that matters** — the dumbest thing that could work |
 | 4 | The incumbent PolyScore (stored per scan) | what we are replacing |
 
-## 8 · Decision rule
+## 8. Decision rule
 
 **What result makes us proceed, and what makes us stop?**
 
@@ -352,14 +350,14 @@ rebuild's value lives in calibration and abstention rather than in ranking. The 
 rule, pooled and with the stop at 0.97, fired on run `forced-a` at 0.999; the measurement
 that replaced it is in 0016.
 
-## 9 · Sampling design
+## 9. Sampling design
 
 **How is the cohort drawn from the training population (§10)?**
 
-> Not from §1. §1 is the *reference* population — the denominator that makes the
-> probability mean something — and it is deliberately narrow. What the model may **learn
-> from** is a different and broader question, answered in §10. Conflating them was a
-> defect in version 3 of this file.
+Note: Not from §1. §1 is the *reference* population — the denominator that makes the
+probability mean something — and it is deliberately narrow. What the model may **learn
+from** is a different and broader question, answered in §10. Conflating them was a
+defect in version 3 of this file.
 
 **Stratified on engine agreement at the scoring moment, with every artifact's inclusion
 probability `π_i` recorded at draw time.**
@@ -369,10 +367,10 @@ benign), evaluated at the scoring moment. Engines that answered `unknown` (`verd
 NULL`) and engines that never responded (no row) are **excluded from the denominator**,
 not counted as benign — collapsing either into `0` is the 2023 model's error.
 
-> This matches the stored `detections` JSONB (`{benign, malicious, total}`, where
-> `total = benign + malicious`), so `m = malicious / total` — but **compute it from the
-> assertion rows, not from that column**: `detections` is recomputed by admin backfills
-> with nothing recording when, so it can be far younger than its own scan.
+Note: This matches the stored `detections` JSONB (`{benign, malicious, total}`, where
+`total = benign + malicious`), so `m = malicious / total` — but **compute it from the
+assertion rows, not from that column**: `detections` is recomputed by admin backfills
+with nothing recording when, so it can be far younger than its own scan.
 
 | Stratum | Rule | Target share |
 |---|---|---|
@@ -425,22 +423,22 @@ means**, which makes this the one decision here that is unrecoverable if skipped
 moves it by 0.5. Artifacts below a floor of answering engines form their own stratum,
 reported separately and never folded into a band by a noisy ratio.
 
-> **Make the floor relative, not absolute.** Measured on six stage artifacts 2026-09-30:
-> typical coverage was **15–16 answering engines**, and the one artifact whose T scan
-> caught only **7** produced the sample's largest apparent change — `m` moved 2/7 → 7/14
-> with **zero engines changing their verdict**. The entire move was the engine sample
-> filling in, and the newcomers skewed malicious (5/7) against the originals (2/7).
->
-> A flat floor of 5 would have admitted that artifact. A floor expressed as a *fraction of
-> typical coverage* would not. The floor is **provisionally 10** — two thirds of the
-> observed median of 15 — until the prod survey reports the answer-count distribution;
-> it is specified relative to that distribution, never as a bare count
-> ([`0012`](../decisions/0012-band-edges-halved.md)).
+Note: **Make the floor relative, not absolute.** Measured on six stage artifacts 2026-09-30:
+typical coverage was **15–16 answering engines**, and the one artifact whose T scan
+caught only **7** produced the sample's largest apparent change — `m` moved 2/7 → 7/14
+with **zero engines changing their verdict**. The entire move was the engine sample
+filling in, and the newcomers skewed malicious (5/7) against the originals (2/7).
 
-> This is a *different* axis from the **coverage tier** in [`06-signals.md`](./06-signals.md),
-> which counts available *signal families* (signature, sandbox, static) rather than engine
-> responses. Both are routing keys and neither is a feature, but they partition the data
-> differently and must not be conflated.
+Note: A flat floor of 5 would have admitted that artifact. A floor expressed as a *fraction of
+typical coverage* would not. The floor is **provisionally 10** — two thirds of the
+observed median of 15 — until the prod survey reports the answer-count distribution;
+it is specified relative to that distribution, never as a bare count
+([`0012`](../decisions/0012-band-edges-halved.md)).
+
+Note: This is a *different* axis from the **coverage tier** in [`06-signals.md`](./06-signals.md#Signals-and-the-combiner),
+which counts available *signal families* (signature, sandbox, static) rather than engine
+responses. Both are routing keys and neither is a feature, but they partition the data
+differently and must not be conflated.
 
 ### The injection arm
 
@@ -473,12 +471,10 @@ else.
 Strata may be topped up as the draw proceeds. **Augment on counts, never on performance.**
 "This stratum is below its target N" is a sampling decision. "The model does badly here"
 is a result, and feeding it back into the draw spends the test set without anyone
-noticing. The look-once rule in [`05-evaluation.md`](./05-evaluation.md) extends to
+noticing. The look-once rule in [`05-evaluation.md`](./05-evaluation.md#Evaluation) extends to
 sampling decisions.
 
----
-
-## 10 · Training population
+## 10. Training population
 
 **Which files may the model learn from?**
 
@@ -491,9 +487,9 @@ run `forced-a` was copies of a handful of builds, and a model scored on them was
 recognising a program it had already seen
 ([`0017`](../decisions/0017-memory-images-are-not-training-material.md)). A near-identical
 variant of a program that was submitted as a file stays, as a row of its own. How the two
-are told apart is [`12`](./12-api-slice-pilot.md) § Memory images are out of frame; whether
+are told apart is [`12`](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach) § Memory images are out of frame; whether
 §1's number is offered for a memory image at all is open
-([`99`](./99-open-questions.md)).
+([`99`](./99-open-questions.md#Open-questions)).
 
 *Why it is a separate decision.* §1 answers *what the number is about*; this answers
 *what the model may see*. They are different objects and forcing them to coincide buys
@@ -534,9 +530,7 @@ speaks about something specific. That separation is what keeps feeds out of the 
 — so switching on a new feed contract changes what the model has *seen* and never what
 the number *claims*, which was the whole objection to a store-wide reference population.
 
----
-
-## 11 · Scale and reproducibility
+## 11. Scale and reproducibility
 
 **How big, how often, and how do we know two runs are the same?**
 
@@ -590,8 +584,6 @@ tens of gigabytes. The snapshot carries a **fixed projection** — `malware_fami
 short named list — never the document. And 30M rows is past what pandas handles
 comfortably: stage 04 pivots with arrow in artifact-keyed chunks rather than loading the
 matrix whole.
-
----
 
 **Estimand version:** `8` · frozen 2026-11-18 · unsigned
 

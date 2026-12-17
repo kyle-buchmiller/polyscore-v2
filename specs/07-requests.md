@@ -1,16 +1,16 @@
-# 07 — Requests
+# 07. Requests
 
-## Scope
+**Scope**
 
 Capabilities **other teams own** that PolyScore needs, or would materially benefit from.
 Outward-facing: this page exists to be read by the people who would build these things.
 
-Distinct from [`08-future-work.md`](./08-future-work.md), which holds work unlocked later
-by success, and from [`99-open-questions.md`](./99-open-questions.md), which holds decisions
+Distinct from [`08-future-work.md`](./08-future-work.md#Future-work), which holds work unlocked later
+by success, and from [`99-open-questions.md`](./99-open-questions.md#Open-questions), which holds decisions
 *we* owe. If an item is ours to decide, it belongs there. If it needs someone else to
 build something, it belongs here.
 
-## Invariants
+**Invariants**
 
 - Every request names an **owner**, a **status**, and what it costs us **not** to have it.
 - A request states the **workaround in use today** — an ask with no workaround is a
@@ -23,11 +23,9 @@ build something, it belongs here.
 
 Keep the status current. A register nobody updates is a wish list.
 
----
+## Tier 1 — unblocks something otherwise impossible
 
-# Tier 1 — unblocks something otherwise impossible
-
-## R1 · A random detonation arm
+### R1 · A random detonation arm
 
 - **Owner:** `polysando` · **Status:** not raised · **Size:** small
 
@@ -51,7 +49,7 @@ usable.
 within the sandboxed population, and route by coverage tier. That is sound but it leaves
 the whole undetected population without behavioural evidence forever.
 
-## R2 · Engine identity on a bulk extraction path
+### R2 · Engine identity on a bulk extraction path
 
 - **Owner:** `artifact-index` (index mapping) and/or `ps-firehose-data-sampler` · **Status:** not raised · **Size:** medium
 
@@ -71,10 +69,10 @@ code. So the as-of feature matrix must come from Postgres, at roughly a twelfth 
 throughput of local replay.
 
 **Workaround.** Firehose for survey, cohort selection, composition table and split keys;
-Postgres for the feature matrix. Documented in [`02-data.md`](./02-data.md). It works, it
+Postgres for the feature matrix. Documented in [`02-data.md`](./02-data.md#Data). It works, it
 just costs a lot of wall-clock on every iteration.
 
-## R3 · An adjudication workflow, and sampling probability recorded at draw time
+### R3 · An adjudication workflow, and sampling probability recorded at draw time
 
 - **Owner:** unassigned — needs a product owner · **Status:** not raised · **Size:** large, and partly ongoing cost
 
@@ -94,7 +92,7 @@ themselves columns in the model's vocabulary, and three of the four deployed arb
 share a vendor with a scanning engine voting on the same artifact.
 
 **Cost of not having it.** No grade-3 labels means no calibration, ever — see
-[`03-labels.md`](./03-labels.md). The combiner in [`06-signals.md`](./06-signals.md)
+[`03-labels.md`](./03-labels.md#Labels). The combiner in [`06-signals.md`](./06-signals.md#Signals-and-the-combiner)
 cannot be fitted and its coefficients stay expert-set and provisional. The pilot can
 measure ranking and nothing else.
 
@@ -104,11 +102,9 @@ permanently. Adjudicating 10,000 artifacts without recording how they were drawn
 
 **Workaround.** None. This is the binding constraint on the whole contract.
 
----
+## Tier 2 — removes a large, known distortion
 
-# Tier 2 — removes a large, known distortion
-
-## R4 · A status field beside `polyscore`
+### R4 · A status field beside polyscore
 
 - **Owner:** `artifact-index` · **Status:** not raised · **Size:** medium (schema + consumers)
 
@@ -123,13 +119,13 @@ them.
 
 **Cost of not having it.** We cannot enumerate the set of artifacts that actually received
 a score, and without that set there is no sampling frame to audit. It also means the
-coverage gate in [`06-signals.md`](./06-signals.md) has nowhere to express
+coverage gate in [`06-signals.md`](./06-signals.md#Signals-and-the-combiner) has nowhere to express
 `insufficient_coverage` — the one output that permanently retires the 0.3346 constant.
 
 **Workaround.** Infer from `actions`, `window_closed`, assertion count and community.
 Fragile, and it cannot distinguish "never asked" from "asked and lost".
 
-## R5 · Bulk access to sandbox reports from object storage
+### R5 · Bulk access to sandbox reports from object storage
 
 - **Owner:** `polysando` / `artifact-index` · **Status:** not raised · **Size:** medium
 
@@ -151,7 +147,7 @@ none, and it turns out the index could not have supplied good ones anyway.
 `extracted_c2_ips`, `suricata_alerts.*`, `dropped[]`. Enough for a first combiner, not
 enough for the capability the whitepaper describes.
 
-## R6 · A fresh measurement of metadata-index coverage
+### R6 · A fresh measurement of metadata-index coverage
 
 - **Owner:** `artifact-index` · **Status:** not raised · **Size:** small (a query)
 
@@ -169,14 +165,12 @@ reference population is described with a number we know to be wrong in an unknow
 direction.
 
 **Workaround.** Prefer a cohort window after 2026-09-08, stated in
-[`01-estimand.md`](./01-estimand.md). Cheap and safe, but it forfeits the historical
+[`01-estimand.md`](./01-estimand.md#The-estimand). Cheap and safe, but it forfeits the historical
 corpus.
 
----
+## Tier 3 — makes the score better
 
-# Tier 3 — makes the score better
-
-## R7 · A certificate reputation source
+### R7 · A certificate reputation source
 
 - **Owner:** this repo, or `shifty` / `polykg` · **Status:** not raised · **Size:** medium
 
@@ -195,7 +189,7 @@ useful but are not the same claim.
 adjudicated malicious*. Computable from the corpus this repo already assembles — but it
 needs the label store first, so it is gated on **R3**.
 
-## R8 · Engine independence clusters
+### R8 · Engine independence clusters
 
 - **Owner:** this repo, or wherever the orphaned similarity work is adopted · **Status:** not raised · **Size:** medium
 
@@ -203,7 +197,7 @@ needs the label store first, so it is gated on **R3**.
 lineage, so "three independent clusters" is computable.
 
 **Why.** Five detections are not five opinions if four of those vendors license the same
-feed. The label rules in [`03-labels.md`](./03-labels.md) require cluster-adjusted counts,
+feed. The label rules in [`03-labels.md`](./03-labels.md#Labels) require cluster-adjusted counts,
 and it is a far stronger bar than counting engines at identical cost.
 
 **Cost of not having it.** Label quality is capped by a vote count that systematically
@@ -214,7 +208,7 @@ work described in the 2022 whitepaper — but it is orphaned: its only caller is
 function with no callers. It is more useful as a *labelling* tool than it ever was as a
 scoring feature.
 
-## R9 · Known-good corpus coverage for the negative class
+### R9 · Known-good corpus coverage for the negative class
 
 - **Owner:** `artifact-index` (`known_good`) · **Status:** not raised · **Size:** medium
 
@@ -233,9 +227,7 @@ better evidence than absence of detection.
 the strongest negatives available and are already extractable. Good, and not a substitute
 for attested known-good at volume.
 
----
-
-# Already available — please don't request these
+## Already available — please don't request these
 
 Verified to exist, so they are not asks:
 

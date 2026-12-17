@@ -1,11 +1,11 @@
-# 08 — Future work
+# 08. Future work
 
-## Scope
+**Scope**
 
 Work that becomes possible **once the retrain lands and the score is a calibrated
 probability**. Nothing here is startable today; each item names what it waits on.
 
-## Invariants
+**Invariants**
 
 - Every item names its **gate** — the thing that must be true before it can begin.
 - Nothing here is a commitment. This is a register of what success unlocks.
@@ -15,18 +15,16 @@ probability**. Nothing here is startable today; each item names what it waits on
 
 | Register | Holds | Owner |
 |---|---|---|
-| [`99-open-questions.md`](./99-open-questions.md) | decisions **we** owe, blocking now | us |
-| [`07-requests.md`](./07-requests.md) | capabilities **others** own, blocking now | other teams |
+| [`99-open-questions.md`](./99-open-questions.md#Open-questions) | decisions **we** owe, blocking now | us |
+| [`07-requests.md`](./07-requests.md#Requests) | capabilities **others** own, blocking now | other teams |
 | **this file** | work unlocked **later**, by success | us, eventually |
 
 ## The gate almost everything shares
 
 Most of this waits on the same thing: **a calibrated score, validated against
 independently adjudicated labels.** That needs grade-3 labels, which needs
-[R3](./07-requests.md) — the adjudication workflow with sampling probabilities recorded
+[R3](./07-requests.md#Requests) — the adjudication workflow with sampling probabilities recorded
 at draw time. R3 is the single upstream dependency for most of this page.
-
----
 
 ## F1 · The ranking number
 
@@ -39,9 +37,11 @@ stand alone — if the two ever disagree, 0001 wins and this is stale.
 
 ### The one-line answer, for when it comes up
 
-> A ranking is a **percentile of the calibrated probability over a named cohort**. It
-> comes almost free once the probability is real — but it cannot be built first, because
-> you cannot recover a probability from a rank.
+<blockquote>
+A ranking is a <strong>percentile of the calibrated probability over a named cohort</strong>. It
+comes almost free once the probability is real — but it cannot be built first, because
+you cannot recover a probability from a rank.
+</blockquote>
 
 ### Why the direction is one-way
 
@@ -102,8 +102,6 @@ does the same thing at coarser granularity.
 current mess started. `triage_rank` or `queue_percentile`, documented as drifting by
 design.
 
----
-
 ## F2 · Publish a calibration report per model version
 
 - **Gate:** measured calibration on an adjudicated sample.
@@ -115,8 +113,6 @@ prevalence, the abstain rate, and the trivial baselines — regenerated on every
 This is what **replaces the 2022 whitepaper's "97% accuracy"** with something checkable,
 and it is the honest end of the disclosure thread: a contract that can be regenerated
 monthly cannot silently freeze for three years the way the last one did.
-
----
 
 ## F3 · Per-file-type calibrators
 
@@ -135,15 +131,13 @@ split six ways that is ~33 each, and at realistic prevalence perhaps one or two 
 per type. You cannot fit a calibration curve on two positives. Even a tenfold larger
 adjudication budget lands at a few hundred per type — thin, but workable. So this item is
 gated on **label volume**, not on modelling effort, and the volume question is
-[R3](./07-requests.md)'s.
+[R3](./07-requests.md#Requests)'s.
 
 **Typing stability.** Over files scanned twice or more, what fraction change resolved
 type? Above ~0.5% is a product problem before it is a modelling one.
 
 Prefer type as a **conditioning feature** over type as a **routing key** — a feature
 degrades gracefully when typing is wrong, a router does not.
-
----
 
 ## F4 · Per-tenant calibration
 
@@ -161,14 +155,12 @@ type-capable, that is *covariate* shift, and a prior correction moves the interc
 leaving the slope wrong. Aggregate calibration then looks repaired while per-band
 calibration degrades. Test the assumption before applying the correction.
 
----
-
 ## F5 · Certificate reputation from our own corpus
 
-- **Gate:** the label store ([R3](./07-requests.md)).
+- **Gate:** the label store ([R3](./07-requests.md#Requests)).
 - **Size:** medium.
 
-**Recorded in full as [R7](./07-requests.md#r7--a-certificate-reputation-source)**, whose
+**Recorded in full as [R7](./07-requests.md#R7-A-certificate-reputation-source)**, whose
 "cheapest route" *is* this item: a thumbprint that has signed N artifacts later
 adjudicated malicious, computable from the corpus this repo already assembles.
 
@@ -176,22 +168,18 @@ Listed here only so the register is complete — it is the one request that beco
 buildable *by us* on success rather than needing another team. The detail lives in R7;
 do not restate it here.
 
----
-
 ## F6 · Sandbox as genuine evidence
 
-- **Gate:** [R1](./07-requests.md) (a random detonation arm), then [R5](./07-requests.md) (bulk report access).
+- **Gate:** [R1](./07-requests.md#Requests) (a random detonation arm), then [R5](./07-requests.md#Requests) (bulk report access).
 - **Size:** large.
 
-The signal design already exists in [`06-signals.md`](./06-signals.md). What does not
+The signal design already exists in [`06-signals.md`](./06-signals.md#Signals-and-the-combiner). What does not
 exist is a population it can speak about: detonation is gated on a family resolved from
 engine assertions, so behavioural evidence can only inform artifacts engines already
 flagged — the region where the score matters least.
 
 Once R1 lands, sandbox becomes the most genuinely *independent* evidence available,
 because it is a different modality: what the file did, not what somebody thought of it.
-
----
 
 ## F7 · URL, domain and IP scope
 
@@ -201,7 +189,7 @@ because it is a different modality: what the file did, not what somebody thought
 Non-file artifacts get a **NULL `polyscore`** today — which is the right answer, arrived
 at by accident: the 2022 whitepaper scopes PolyScore to files, and no non-file population
 was ever trained or validated. But NULL covers nine unrelated situations
-([R4](./07-requests.md)), so "out of scope" is currently indistinguishable from "lost
+([R4](./07-requests.md#Requests)), so "out of scope" is currently indistinguishable from "lost
 callback." Making that distinction expressible is R4's job and comes long before this.
 
 A URL score needs its own training population, its own reference population and its own
@@ -210,8 +198,6 @@ calibration. It is a second model, not a wider one.
 Two calibrated probabilities **are** comparable across types when the label definition and
 horizon match. Two per-type *ranks* never are — so a mixed-type queue must always be built
 from probabilities.
-
----
 
 ## F8 · Unify arbitration and the score
 
@@ -230,8 +216,6 @@ input to arbitration. Arbiter names are already columns in the old model's vocab
 three of four deployed arbiters share a vendor with a scanning engine voting on the same
 artifact. Relate them; do not feed them to each other.
 
----
-
 ## F9 · A real-time scoring moment
 
 - **Gate:** the reveal-time model working, and a coverage story for partial evidence.
@@ -246,8 +230,6 @@ coverage tier, re-run the combiner as evidence arrives. Two coverage regimes, tw
 calibrators, and an explicit product decision about what an early score is allowed to
 claim.
 
----
-
 ## F10 · Scheduled retraining, registry, shadow evaluation
 
 - **Gate:** one successful hand-run retrain.
@@ -261,28 +243,26 @@ rollback, and the roster-drift and point-mass alarms from the rebuild plan.
 Deliberately last. Monitoring a system that has not shipped is premature — but this is
 what stops the next model freezing for three years without anyone noticing.
 
----
-
 ## F11 · Settle the reference population against what we actually answer for
 
 - **Gate:** a calibrated score. **The lookup logs exist** — see below.
 - **Size:** small; the decision is the work.
 
-> **Resolved 2026-09-28: hash lookups are recorded.** Not in Postgres — every hash search
-> publishes a `HashSearch` event (`views/v3/search.py`, in a `finally:` so it fires even on
-> an empty result) to the Kafka topic `hash_searches`, sinking to the ClickHouse
-> **`hash_searches`** distributed table. It carries `timestamp`, `sha256`, `hash_value`,
-> `hash_type`, `account_id` (the user), `team_account_id` (the billing tenant),
-> `client_ip`, `offset` and **`has_results`**.
->
-> `has_results` is better than we asked for: it distinguishes *"a customer asked about a
-> file we hold"* from *"a customer asked about a file we do not hold"* — the second being
-> direct evidence of the submission gap §1 describes, measurable without any model or
-> label. A sibling `metadata_searches` table records full metadata queries the same way.
->
-> **What is still unknown is retention.** The migration carries no `TTL` clause, so how far
-> back the data actually goes is an operational question, not a code one. Answer that
-> before designing around it.
+Note: **Resolved 2026-09-28: hash lookups are recorded.** Not in Postgres — every hash search
+publishes a `HashSearch` event (`views/v3/search.py`, in a `finally:` so it fires even on
+an empty result) to the Kafka topic `hash_searches`, sinking to the ClickHouse
+**`hash_searches`** distributed table. It carries `timestamp`, `sha256`, `hash_value`,
+`hash_type`, `account_id` (the user), `team_account_id` (the billing tenant),
+`client_ip`, `offset` and **`has_results`**.
+
+Note: `has_results` is better than we asked for: it distinguishes *"a customer asked about a
+file we hold"* from *"a customer asked about a file we do not hold"* — the second being
+direct evidence of the submission gap §1 describes, measurable without any model or
+label. A sibling `metadata_searches` table records full metadata queries the same way.
+
+Note: **What is still unknown is retention.** The migration carries no `TTL` clause, so how far
+back the data actually goes is an operational question, not a code one. Answer that
+before designing around it.
 
 Estimand §1 defines the population by **customer submission**, and records the hole that
 leaves: a customer hash-searches before uploading, so any file already in PolySwarm is

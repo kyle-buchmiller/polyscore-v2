@@ -1,6 +1,6 @@
-# 09 — Extraction runbook
+# 09. Extraction runbook
 
-## Scope
+**Scope**
 
 How to actually run stage 01 against production from a workstation: what to
 authenticate, what to run, in what order, and what each step should return.
@@ -12,7 +12,7 @@ from that base — locally, seeded, sized by `POLYSCORE_COHORT_SIZE`. Scaling fr
 isolated under `data/runs/<run_id>/` and may run concurrently. A separate, small
 **forced-rescan validation set** is the one thing that still waits on prod.
 
-## Invariants
+**Invariants**
 
 - **Read-only throughout.** Nothing in this runbook writes to production.
 - **No credential is ever committed, pasted into a transcript, or written into this
@@ -20,8 +20,6 @@ isolated under `data/runs/<run_id>/` and may run concurrently. A separate, small
 - **Every step's output is inspected before the next one runs.** Step 2 in particular
   can invalidate the plan; running step 4 without reading step 2 is the whole failure
   mode this ordering exists to prevent.
-
----
 
 ## What this pulls, and why
 
@@ -37,7 +35,7 @@ two moments in its life and the engine evidence at each.
 | **Sampling bookkeeping** | `stratum`, `pi`, `provenance`, `label_gap` | §9. `pi` is the one column no later step can reconstruct; `label_gap` is what makes the training arm's heterogeneity visible |
 | **PE static features** | ~120 columns from psstorage | stage 04, not here — see *What to expect when downloading* |
 
-### Why *these* rows and not others
+### Why these rows and not others
 
 **The assertions are the model.** PolyScore is a **second-order** model: it never sees file
 bytes, only what engines said about them ([`0002`](../decisions/0002-metadata-not-binaries.md)).
@@ -49,7 +47,7 @@ scan as the features, it would be a threshold over the very columns being fitted
 banned outright, and precisely what destroyed the 2023 model (its labelling function filtered
 to `verdict == True` and then counted those same verdicts). Pulling a *second* scan 30 days
 later makes the label grade 1: still engine-derived, but carrying information the features do
-not. Full ladder in [`03-labels.md`](./03-labels.md), the decision in
+not. Full ladder in [`03-labels.md`](./03-labels.md#Labels), the decision in
 [`0004`](../decisions/0004-labels-time-separated-for-the-pilot.md).
 
 **Engine identity must be the address, never the display name.** `assertions.author` holds a
@@ -57,17 +55,15 @@ stable microengine address; the human-readable name is resolved at render time f
 external, mutable, unversioned lookup. The 2023 pipeline keyed features by name, so
 `SentinelOne` and `SentinelOne Static ML` became two columns, names drifted *between training
 runs*, and its committed models are mutually incomparable. Background: R2 in
-[`07-requests.md`](./07-requests.md).
+[`07-requests.md`](./07-requests.md#Requests).
 
 **`pi` is unrecoverable.** Inclusion probability depends on a band's population at draw time
 and how much of its target share was already filled. Skip it and the cohort can never be
 reweighted to natural prevalence — which means it can support ranking and never calibration.
 One column, written once, or the pull was half-wasted.
 
-Full field-level contract: [`02-data.md`](./02-data.md). The decisions that fix the
-population, the moment and the draw: [`01-estimand.md`](./01-estimand.md) §1, §2, §9, §10.
-
----
+Full field-level contract: [`02-data.md`](./02-data.md#Data). The decisions that fix the
+population, the moment and the draw: [`01-estimand.md`](./01-estimand.md#The-estimand) §1, §2, §9, §10.
 
 ## Why this is eight steps and not one command
 
@@ -99,8 +95,6 @@ There is a fifth reason that is really a lesson: the 2023 extraction **was** clo
 command, and it had no `ORDER BY`, no date window, no feed filter and no recorded sampling.
 Its cohort cannot be reconstructed today. The steps below are each a place where that
 failure was possible.
-
----
 
 ## The structural fact that shapes everything
 
@@ -151,34 +145,34 @@ curl -sS -H "cf-access-token: $CF_ACCESS_TOKEN" -u "$ES_USER:$ES_PASS" \
   -H 'Content-Type: application/json' -d '{"query":{"exists":{"field":"pefile.imphash"}}}'
 ```
 
-> **The second layer, settled 2026-10-05 from the charts rather than the wire.** `shifty`'s
-> chart carries *both* a Cloudflare Access service token and `OPENSEARCH_USER` /
-> `OPENSEARCH_PASSWORD` for this same host, so the domain's security plugin does want an
-> internal user behind Access; `-u` (or `POLYSCORE_ES_USER/PASSWORD`) carries it. The
-> read-only internal user to pair with it has to come from wherever `shifty`'s does,
-> because `ReadOnlyProd` cannot read prod secrets.
->
-> **The door itself, measured 2026-11-06 from a workstation.** `cloudflared access login`
-> completes: the browser SSO issues an app token for the right audience, signed with a key
-> in the team's JWKS, seven days to expiry. The edge then refuses every request that
-> carries it — `/_cluster/health` and `metadata-*/_count` both answer `302` to the Access
-> login page, whose redirect metadata reads `auth_status: NONE` — and `cloudflared`'s own
-> verify-at-edge step fails the same way (`failed to verify token`, after discarding the
-> token and fetching a second one). So the Access application as configured does not
-> honour app tokens presented by a CLI; a binding-cookie, mTLS or per-request posture
-> requirement would each look exactly like this, and only its administrator can say which.
-> A Python client does not get that far: the zone's browser-integrity check answers
-> `error code: 1010` to urllib's default client string before Access is consulted.
-> Two asks, both to whoever runs Cloudflare for the zone: honour app tokens on this
-> application, or issue a **service token** for this repo under a Service Auth policy
-> (the route `shifty` already uses) — plus the internal user above in either case.
->
-> **Stage has a door of its own, and it is unreachable from a workstation.** The stage
-> tunnel routes `kibana.internal.polyswarm.network` to stage's `vpc-elastic-01…` domain —
-> exactly artifact-index's stage `ELASTICSEARCH_URL` — but that hostname lives in a private
-> DNS zone (no public record, and no WARP client on this box). On stage, step 3 runs
-> **inside the CLI pod** with `03_pe_confirm.py --direct`, which takes endpoint and user from
-> the pod's own `ELASTICSEARCH_*` env. Same script, same query, no door.
+Note: **The second layer, settled 2026-10-05 from the charts rather than the wire.** `shifty`'s
+chart carries *both* a Cloudflare Access service token and `OPENSEARCH_USER` /
+`OPENSEARCH_PASSWORD` for this same host, so the domain's security plugin does want an
+internal user behind Access; `-u` (or `POLYSCORE_ES_USER/PASSWORD`) carries it. The
+read-only internal user to pair with it has to come from wherever `shifty`'s does,
+because `ReadOnlyProd` cannot read prod secrets.
+
+Note: **The door itself, measured 2026-11-06 from a workstation.** `cloudflared access login`
+completes: the browser SSO issues an app token for the right audience, signed with a key
+in the team's JWKS, seven days to expiry. The edge then refuses every request that
+carries it — `/_cluster/health` and `metadata-*/_count` both answer `302` to the Access
+login page, whose redirect metadata reads `auth_status: NONE` — and `cloudflared`'s own
+verify-at-edge step fails the same way (`failed to verify token`, after discarding the
+token and fetching a second one). So the Access application as configured does not
+honour app tokens presented by a CLI; a binding-cookie, mTLS or per-request posture
+requirement would each look exactly like this, and only its administrator can say which.
+A Python client does not get that far: the zone's browser-integrity check answers
+`error code: 1010` to urllib's default client string before Access is consulted.
+Two asks, both to whoever runs Cloudflare for the zone: honour app tokens on this
+application, or issue a **service token** for this repo under a Service Auth policy
+(the route `shifty` already uses) — plus the internal user above in either case.
+
+Note: **Stage has a door of its own, and it is unreachable from a workstation.** The stage
+tunnel routes `kibana.internal.polyswarm.network` to stage's `vpc-elastic-01…` domain —
+exactly artifact-index's stage `ELASTICSEARCH_URL` — but that hostname lives in a private
+DNS zone (no public record, and no WARP client on this box). On stage, step 3 runs
+**inside the CLI pod** with `03_pe_confirm.py --direct`, which takes endpoint and user from
+the pod's own `ELASTICSEARCH_*` env. Same script, same query, no door.
 
 **What this door does not open:** Postgres. Steps 1, 2, 4 and 5 still ride the
 `pgpool` port-forward, which still needs an EKS access entry for `ReadOnlyProd`. The
@@ -198,14 +192,14 @@ scanned once, ~190 ms apart: a polymorphic feed). The §1 customer population is
 minority of it. Volume is not the constraint anywhere in this project; ~1M PE/day means
 1M+ samples is one day of traffic.
 
-> **The constraint is time, and it is arithmetic.** The §1 window opens 2026-09-08 and the
-> training arm needs a natural rescan **≥30 days** after T. So nothing in this window can
-> be labellable before **Oct 8**, and the whole window is not aged until **~Oct 31** — and
-> then only the fraction that someone actually rescanned. A base pull over the §1 window
-> is a **November** artifact. To have a training set sooner, pull a window that is already
-> aged (pre-September) and take the PE gate from the Postgres heuristic, since ES coverage
-> back there is ~37% — which is Estimand B's path applied to A. The forced **validation**
-> tranche for Sep 8 is due **Oct 8** regardless, and has to be enqueued before then.
+Note: **The constraint is time, and it is arithmetic.** The §1 window opens 2026-09-08 and the
+training arm needs a natural rescan **≥30 days** after T. So nothing in this window can
+be labellable before **Oct 8**, and the whole window is not aged until **~Oct 31** — and
+then only the fraction that someone actually rescanned. A base pull over the §1 window
+is a **November** artifact. To have a training set sooner, pull a window that is already
+aged (pre-September) and take the PE gate from the Postgres heuristic, since ES coverage
+back there is ~37% — which is Estimand B's path applied to A. The forced **validation**
+tranche for Sep 8 is due **Oct 8** regardless, and has to be enqueued before then.
 
 Two more numbers worth one Discover query each: the same DQL **without** `pefile.imphash:*`
 gives the parse-failure rate; and `scan.first_seen < "2026-09-08" and scan.latest_scan.created >= "2026-09-08"`
@@ -214,8 +208,6 @@ is a rough proxy for how often old artifacts get rescanned at all.
 Coverage caveat: before September 2026 the index was ~37% populated and biased toward
 successfully-analysed files. For **A's window** that is moot. For **Estimand B**, ES
 cannot be the feature source for pre-September artifacts — those still need psstorage.
-
----
 
 ## Permissions required
 
@@ -237,12 +229,12 @@ terms: `kubectl exec` is `create` on `pods/exec`, and `port-forward` is `create`
 `pods/portforward`. Neither is included in the standard `view` ClusterRole. An IAM role named
 "ReadOnly" mapped to `view` would let you list pods and block every step below.
 
-> **Measured 2026-09-29: `ReadOnlyProd` has no EKS access entry on `prod-v3` at all.**
-> Not a `view` mapping that blocks `exec` — no mapping. The token mints, the cluster
-> rejects it, and every step below fails at the first `kubectl`. `AdminProd` is mapped,
-> and so is stage's `AdminNonProd`. Resolving this is an infra change — an access entry
-> for `ReadOnlyProd` bound to a custom role granting exactly the verbs below — and the
-> stock `AmazonEKSViewPolicy` will not do it. Until then, stage is the rehearsal target.
+Note: **Measured 2026-09-29: `ReadOnlyProd` has no EKS access entry on `prod-v3` at all.**
+Not a `view` mapping that blocks `exec` — no mapping. The token mints, the cluster
+rejects it, and every step below fails at the first `kubectl`. `AdminProd` is mapped,
+and so is stage's `AdminNonProd`. Resolving this is an infra change — an access entry
+for `ReadOnlyProd` bound to a custom role granting exactly the verbs below — and the
+stock `AmazonEKSViewPolicy` will not do it. Until then, stage is the rehearsal target.
 
 Check all four in one go before starting:
 
@@ -269,8 +261,6 @@ service's `AKM_API_KEY`, which is already set inside the CLI pod. Separately, *k
 key's value is what lets step 1 exclude internal re-submissions by `api_key` — which is why
 it sits on the verification list rather than here.
 
----
-
 ## One-time setup
 
 ```bash
@@ -287,9 +277,7 @@ Two things worth knowing before you start:
 - **Contexts come from `psi setup`, not `sam`.** And the stage contexts are
   `us-stage-blue` / `eu-stage-blue` — there is no `us-stage`.
 
----
-
-## Step 0 · Point `.env` at the read replica
+## Step 0 · Point .env at the read replica
 
 The connection string lives in the cluster. Pull it, rewrite the host for the
 port-forward, and strip the SQLAlchemy dialect suffix that `psql` does not understand:
@@ -321,8 +309,8 @@ kubectl --context us-prod -n pgpool get svc          # confirm the Service name 
 kubectl --context us-prod -n pgpool port-forward svc/pgpool 5432:5432
 ```
 
-> The pgdog chart is external, so `svc/pgpool` is inferred from `fullnameOverride: pgpool`
-> rather than read from a rendered template. Check it once with `get svc`.
+Note: The pgdog chart is external, so `svc/pgpool` is inferred from `fullnameOverride: pgpool`
+rather than read from a rendered template. Check it once with `get svc`.
 
 **Produces:** no data artifact — environment only.
 
@@ -331,9 +319,7 @@ kubectl --context us-prod -n pgpool port-forward svc/pgpool 5432:5432
 
 **Done when** `psql "$PSQL_URI" -c 'select 1'` returns `1`.
 
----
-
-## Step 1 · Verify — `pipeline/sql/00_verify.sql`
+## Step 1 · Verify — pipeline/sql/00_verify.sql
 
 ```bash
 psql "$PSQL_URI" -f pipeline/sql/00_verify.sql
@@ -362,9 +348,7 @@ It is an input to *decisions*, not to code: its answers get hand-carried into th
 
 **Done when** all six returned and none surprised you. A surprise is a stop, not a note.
 
----
-
-## Step 2 · Survey — `01_extract.py --sample-pct 10 --survey` ← **the decision point**
+## Step 2 · Survey — 01_extract.py \--sample-pct 10 \--survey ← the decision point
 
 ```bash
 .venv/bin/python pipeline/01_extract.py \
@@ -398,14 +382,14 @@ make the bands look like §1**: the survey counts the §10 population (feeds in,
 the `customer_*` columns are the §1 subset. Thinness *there* bounds what calibration can
 claim, not what training can use.
 
-> **Why this matters, measured on stage 2026-10-05.** The survey still carried the §1 feed
-> exclusion after decision 0010 removed it from the base pull, and reported **278**
-> artifacts in 2024-01-01 → 2026-09-01. The same window in Postgres holds 4.72M `_public`
-> instances over 3.32M artifacts, **1.58M of them revealed and 1.22M with assertions** —
-> feeds are 3.52M of the instances. `default` on stage is 1.13M never-completed instances
-> over just 68k artifacts and **2,681** artifacts ever revealed: the same test hashes
-> stored over and over. The 25-row stage base on disk predates the fix (`pe_gate:
-> skipped-REHEARSAL`) and is rehearsal-only.
+Note: **Why this matters, measured on stage 2026-10-05.** The survey still carried the §1 feed
+exclusion after decision 0010 removed it from the base pull, and reported **278**
+artifacts in 2024-01-01 → 2026-09-01. The same window in Postgres holds 4.72M `_public`
+instances over 3.32M artifacts, **1.58M of them revealed and 1.22M with assertions** —
+feeds are 3.52M of the instances. `default` on stage is 1.13M never-completed instances
+over just 68k artifacts and **2,681** artifacts ever revealed: the same test hashes
+stored over and over. The 25-row stage base on disk predates the fix (`pe_gate:
+skipped-REHEARSAL`) and is rehearsal-only.
 
 **Produces:** `data/reports/survey_<window>_p<pct>.txt` — a header with the frame,
 labellable and customer counts, then one row per stratum of the labellable rows.
@@ -427,8 +411,6 @@ step 4 runs.
 
 **Done when** you can state, in one sentence, how many labellable artifacts exist and
 whether the §9 shares survive contact with the data.
-
----
 
 ## Step 3 · Confirm PE via OpenSearch
 
@@ -473,14 +455,14 @@ is granted; the door is for a workstation that has neither. **Stage, 2026-10-05:
 confirmed-PE artifacts in that window — against 1.22M revealed-with-assertions artifacts in
 Postgres, so the PE share of the base is only known after step 4 intersects them.
 
-> **Scrolls on stage lose shards silently.** Two full scrolls ended at 795,000 and 760,000
-> of 966,504 with exit 0 and no error anywhere except `_shards.failed` on one page:
-> OpenSearch's search backpressure cancelling shard tasks for heap pressure
-> (`rejected_execution_exception: heap usage exceeded`). The script now fails any page
-> with a failed shard, retries the whole scroll at half the page size (`--page`,
-> `--retries`), buffers the list so a retry cannot leave half of it on stdout, and exits
-> non-zero if the final total disagrees with `_count`. A short gate is a biased gate, and
-> nothing downstream can tell.
+Note: **Scrolls on stage lose shards silently.** Two full scrolls ended at 795,000 and 760,000
+of 966,504 with exit 0 and no error anywhere except `_shards.failed` on one page:
+OpenSearch's search backpressure cancelling shard tasks for heap pressure
+(`rejected_execution_exception: heap usage exceeded`). The script now fails any page
+with a failed shard, retries the whole scroll at half the page size (`--page`,
+`--retries`), buffers the list so a retry cannot leave half of it on stdout, and exits
+non-zero if the final total disagrees with `_count`. A short gate is a biased gate, and
+nothing downstream can tell.
 
 `exists: pefile.imphash` is **exact** here: a rejected `pefile` document is stripped to
 `{}` and removed from the ES document entirely, so presence of the field ⟺ `pefile.PE()`
@@ -488,8 +470,8 @@ parsed the file. Taking this one fact from ES is safe precisely because it is
 **time-invariant** — a file's bytes do not change, so whether the parser handled them
 cannot drift. Nothing time-varying may come from ES.
 
-> `app.elastic` is an **OpenSearch** client (`opensearch-py`). Do not
-> `from elasticsearch import …` inside that pod.
+Note: `app.elastic` is an **OpenSearch** client (`opensearch-py`). Do not
+`from elasticsearch import …` inside that pod.
 
 **Produces:** `data/pe_confirmed/<env>_<window>.txt` — newline-delimited sha256, one per
 line, no header.
@@ -509,9 +491,7 @@ and VBE); a number far *above* `artifacts` means either the ES date range does n
 the SQL window, or — as on stage — the index holds far more *stored* PE than Postgres has
 *revealed* scans.
 
----
-
-## Step 4 · Base pull — `01_extract.py` (`02a_frame_chunk.sql` + `02b_label_chunk.sql`)  *(tier one)*
+## Step 4 · Base pull — 01_extract.py (02a_frame_chunk.sql + 02b_label_chunk.sql) (tier one)
 
 **No sampling happens here.** This pulls **every** eligible artifact in the window that
 already has a natural later scan inside `[horizon_days, horizon_max_days]`, with the
@@ -540,24 +520,24 @@ Every chunk is cached under `data/base/.cache/<window>_p<pct>_h<bound>_<queryhas
 run killed by a tunnel's lifetime re-runs and picks up where it stopped (`--no-cache` to
 refuse the cache). No statement is near a timeout.
 
-> **Stage, 2026-10-05, the full window at 100%:** frame **680,322** artifacts in 981
-> daily chunks (13.6 min; empty days 0.1 s); PE gate → **679,053**; 136 label chunks
-> (25–33 min — 82 s cold, 0.9 s warm per 5,000) → **32 labellable** (19 customer,
-> 13 feed); 950 assertion rows; control sample 10,000. Thirty-nine minutes end to end,
-> against a one-statement form that never finished. The 32 is the finding about stage:
-> its feeds are scanned once and never again, so the §10 population adds thirteen
-> artifacts to the customer handful. Every later stage ran on it; the numbers they print
-> are mechanics at n = 32, not a model.
+Note: **Stage, 2026-10-05, the full window at 100%:** frame **680,322** artifacts in 981
+daily chunks (13.6 min; empty days 0.1 s); PE gate → **679,053**; 136 label chunks
+(25–33 min — 82 s cold, 0.9 s warm per 5,000) → **32 labellable** (19 customer,
+13 feed); 950 assertion rows; control sample 10,000. Thirty-nine minutes end to end,
+against a one-statement form that never finished. The 32 is the finding about stage:
+its feeds are scanned once and never again, so the §10 population adds thirteen
+artifacts to the customer handful. Every later stage ran on it; the numbers they print
+are mechanics at n = 32, not a model.
 
-> **Why this is a Python stage and not a `psql -f`.** The replica is a **hot standby**
-> (`pg_is_in_recovery() = true`) and refuses `CREATE TEMP TABLE` outright — measured
-> 2026-10-01 on stage, and prod's reader endpoint is the same kind of thing. So the
-> confirmed-PE set cannot be joined in SQL. `01_extract.py` walks the frame chunks
-> ungated, applies the confirmed set **in pandas between the frame and the label chunks**
-> (less work, and the base Parquet is exactly the confirmed-PE population, so the run
-> draw's `π` is over confirmed-PE band populations). The keys for the label and assertion
-> chunks ride in as array parameters for the same reason. `psql` remains the right tool
-> for step 1, a single read-only query.
+Note: **Why this is a Python stage and not a `psql -f`.** The replica is a **hot standby**
+(`pg_is_in_recovery() = true`) and refuses `CREATE TEMP TABLE` outright — measured
+2026-10-01 on stage, and prod's reader endpoint is the same kind of thing. So the
+confirmed-PE set cannot be joined in SQL. `01_extract.py` walks the frame chunks
+ungated, applies the confirmed set **in pandas between the frame and the label chunks**
+(less work, and the base Parquet is exactly the confirmed-PE population, so the run
+draw's `π` is over confirmed-PE band populations). The keys for the label and assertion
+chunks ride in as array parameters for the same reason. `psql` remains the right tool
+for step 1, a single read-only query.
 
 For a stage rehearsal where the CLI pod is unreachable, `--no-pe-gate` skips the filter;
 the manifest records `pe_gate: skipped-REHEARSAL` and such a base is never trained on.
@@ -588,9 +568,7 @@ how "which base did this model come from" is always answerable.
 scaled by 100/pct (the survey ran before the PE gate; the gap is the gate's work), and
 the row count equals `labellable_rows`.
 
----
-
-## Step 5 · Assertions pull — `pipeline/sql/03_assertions_pull.sql`
+## Step 5 · Assertions pull — pipeline/sql/03_assertions_pull.sql
 
 Long form, both scans, every artifact in the base. **Stream it; never materialize it in a
 client.** At 1M artifacts this is ~30M rows.
@@ -612,9 +590,7 @@ of a row and is reconstructed in stage 04 against the roster at T.
 **Done when** the distinct `instance_number` count equals twice the base's artifact count,
 and the control file's equals the control sample's.
 
----
-
-## Step 6 · Run draw — `pipeline/01b_draw.py`  *(tier two — this is what you repeat)*
+## Step 6 · Run draw — pipeline/01b_draw.py (tier two — this is what you repeat)
 
 ```bash
 POLYSCORE_RUN_ID=run-01 POLYSCORE_RANDOM_SEED=20260922 POLYSCORE_COHORT_SIZE=10000 \
@@ -639,7 +615,7 @@ done; wait
 ```
 
 They read one immutable file and write to disjoint directories. This is the input to the
-process-stability measurement in [`05-evaluation.md`](./05-evaluation.md): same base,
+process-stability measurement in [`05-evaluation.md`](./05-evaluation.md#Evaluation): same base,
 different seeds, how far apart do the models land?
 
 **Produces:** `data/runs/<run_id>/cohort.parquet` + `manifest.json`. The manifest carries
@@ -651,14 +627,12 @@ reported, `π ≤ 1` everywhere, row count equals the sum of `n_draw` — **and*
 with the same seed and base produces a byte-identical `cohort.parquet`. If it does not,
 that is a pipeline bug and nothing downstream can be trusted until it is found.
 
-> **Rehearsed on stage 2026-10-01** against a 25-artifact base. Same seed twice: parquet
-> **byte-identical**, content hash identical. Different seed: 7 of 9 artifacts shared.
-> `POLYSCORE_COHORT_SIZE` 10 → 9 rows, 20 → 14 rows, nothing else changed. Under-fill
-> reported on three bands and back-filled on none. Five runs launched concurrently all
-> completed from one base hash into disjoint directories. The claims in §11 are measured,
-> not asserted.
-
----
+Note: **Rehearsed on stage 2026-10-01** against a 25-artifact base. Same seed twice: parquet
+**byte-identical**, content hash identical. Different seed: 7 of 9 artifacts shared.
+`POLYSCORE_COHORT_SIZE` 10 → 9 rows, 20 → 14 rows, nothing else changed. Under-fill
+reported on three bands and back-filled on none. Five runs launched concurrently all
+completed from one base hash into disjoint directories. The claims in §11 are measured,
+not asserted.
 
 ## Step 7 · Validation tranche — the one thing that still waits on prod
 
@@ -680,8 +654,6 @@ judged against — the one place the label is unselected and homogeneous. It wai
 
 **Produces:** `data/validation/<window>.parquet`, same shape as a run cohort, `provenance
 = forced`.
-
----
 
 ## Step 8 · Freeze the run snapshot
 
@@ -705,7 +677,7 @@ matrix; keeping it long here means a re-pivot never needs a re-download.
 |---|---|
 | keys | `sha256`, `instance_number`, `author` |
 | evidence | `verdict` (nullable bool), `engine_metadata`, `bid` |
-| timing | `scoring_moment`, `label_moment`, `scan_role` (`feature` \| `label`) |
+| timing | `scoring_moment`, `label_moment`, `scan_role` (`feature` &#124; `label`) |
 | bookkeeping | `stratum`, `pi`, `provenance` — **never features**, enforced by `BOOKKEEPING_NOT_FEATURES` |
 
 Parquet, never CSV: it keeps column types and will not silently turn a hash into a number, or
@@ -717,8 +689,6 @@ version and a content hash — everything needed to prove a later result came fr
 **Done when** the manifest's row count matches the Parquet's, and `estimand_version` reads
 `4`.
 
----
-
 ## What to expect when downloading
 
 **Volumes** (estimated from the schema, not measured — treat as order-of-magnitude):
@@ -726,15 +696,15 @@ version and a content hash — everything needed to prove a later result came fr
 | What | Rows | Size |
 |---|---|---|
 | Cohort | ~10,000 | trivial |
-| Assertions at T | ~20–30 per artifact ⇒ 200–300k | |
-| Assertions at T+30 | same again | |
+| Assertions at T | ~20–30 per artifact ⇒ 200–300k | &nbsp; |
+| Assertions at T+30 | same again | &nbsp; |
 | **Stage 01 total** | **~400–600k rows** | **~100 MB raw, far less as Parquet** |
 
 **At 10k, stage 01 is small and fast.** The expensive fetch is deliberately *not* here.
 
 **At 1M**, the base pull is the heavy step and it runs once:
 
-| | 10k | 1M |
+| &nbsp; | 10k | 1M |
 |---|---|---|
 | base artifacts | — | ~1M rows, trivial |
 | assertions | ~400–600k rows | **~30M rows**, ~1–2 GB as Parquet with the projection |
@@ -777,8 +747,6 @@ kubectl --context us-prod -n ai exec deploy/artifact-index-cli-terminal -- \
 Because that fetch runs **after** the draw, it touches only the 10,000 drawn artifacts
 rather than the whole candidate pool — which is the main reason the draw comes first.
 
----
-
 ## What can go wrong
 
 | Symptom | Cause |
@@ -801,14 +769,12 @@ rather than the whole candidate pool — which is the main reason the draw comes
 | A full index scroll comes back short, exit 0 | search backpressure cancelled a shard task; `03_pe_confirm.py` now fails the page and retries smaller (step 3) |
 | Most labels come out `undecidable / no_label_scan_assertions` | two causes, both met on stage. The label scan was a completed instance with no assertions — an ingestion record, not a scan; the chunk SQL requires `EXISTS (assertions)` for every scan it names. Or the label instance numbers were **rounded through float64** — a nullable integer column must be `Int64`, and the extractor now refuses otherwise (`02-data.md`) |
 
----
-
 ## Measuring the rescan rate (and watching the validation tranche)
 
 The one question ES could not answer — *how many artifacts get rescanned at all* — has a
 dashboard answer from **2026-09-28 onward**: the `artifact_index.scan.submitted` counter,
 tagged `endpoint:rescan` and split by `actor` and `plan`. Details and the first six days'
-numbers in [`02-data.md`](./02-data.md).
+numbers in [`02-data.md`](./02-data.md#Data).
 
 Two uses here:
 
@@ -823,15 +789,13 @@ Two uses here:
 **For the §1 window itself the counter is blind** — it did not exist. That rescan rate
 still comes from `01_extract.py --sample-pct 10 --survey` once the port-forward is possible.
 
----
-
 ## Not yet answered
 
 These are operational facts nobody has recorded, and each blocks something specific:
 
 - **ClickHouse `hash_searches` retention.** No `TTL` in the migration, so how far back the
   lookup data goes is unknown. Gates F11.
-- ~~Whether `kibana.polyswarm.network` proxies the full REST API~~ — **settled 2026-10-02:
+- <del>Whether `kibana.polyswarm.network` proxies the full REST API</del> — **settled 2026-10-02:
   it does.** Every REST path returns a 302 to Cloudflare Access, not a 404. What is still
   unverified is the layer behind Access — whether the domain's security plugin wants an
   OpenSearch internal user on top. One `_count` request settles it.

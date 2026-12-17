@@ -1,28 +1,26 @@
-# 11 — Extraction runbook: Estimand B
+# 11. Extraction runbook: Estimand B
 
-## Scope
+**Scope**
 
 How to run B's extraction. Written as a **delta against
-[`09-extraction-runbook.md`](./09-extraction-runbook.md)** (A's runbook) — access paths,
+[`09-extraction-runbook.md`](./09-extraction-runbook.md#Extraction-runbook)** (A's runbook) — access paths,
 permissions and the snapshot rule are identical and are not restated.
 
-The estimand itself: [`10-estimand-b-settled-state.md`](./10-estimand-b-settled-state.md).
+The estimand itself: [`10-estimand-b-settled-state.md`](./10-estimand-b-settled-state.md#Estimand-B-settled-state-labels-over-a-decade).
 
-## Invariants
+**Invariants**
 
 - Same as A's, plus: **B's cohort and A's never merge.** Separate draws, separate
   snapshots, separate models. They meet only in the comparison (§B8).
 - **B is Proposed.** Nothing here should run before A's survey has, because A's churn rate
   is what sets B's convergence parameters.
 
----
-
 ## What this pulls, and why it differs from A
 
 Same rows — `artifactinstance`, `assertions`, and later the PE block. Two differences in
 *which* rows and *how many* scans:
 
-| | A | B |
+| &nbsp; | A | B |
 |---|---|---|
 | Scans per artifact | **2** — T and T+30 | **T plus its whole later history** — convergence must be *demonstrated*, and one scan cannot demonstrate it |
 | Era span | one window, weeks | the full history, stratified by era |
@@ -32,8 +30,6 @@ That last row is the practical headline: **B needs no rescan and no waiting.** A
 freeze a cohort and bulk-rescan it ~30 days later; B's labels are already in the database.
 So despite being the larger estimand, **B is faster to a first result** — which is exactly
 why it is worth being careful about the prerequisites below rather than rushing it.
-
----
 
 ## Why B needs its own runbook
 
@@ -52,9 +48,7 @@ Three of A's steps change, and one is new:
    whether artifacts *converge at all*, and whether yield holds up across eras.
 4. **The draw gains an era axis**, and the era probe becomes a blocking gate.
 
----
-
-## Step B0 · Feasibility — `pipeline/sql/b00_feasibility.sql`
+## Step B0 · Feasibility — pipeline/sql/b00_feasibility.sql
 
 **New. Blocking. No equivalent in A.**
 
@@ -83,9 +77,7 @@ proceeds.
 **Done when** you can state B's usable span in years and the size of the era-stable engine
 vocabulary.
 
----
-
-## Step B1 · Convergence survey — `pipeline/sql/b01_survey.sql`
+## Step B1 · Convergence survey — pipeline/sql/b01_survey.sql
 
 **B's decision point**, and it draws nothing — same discipline as A's step 2.
 
@@ -111,10 +103,10 @@ exist but are not usable — B is a slower A wearing a decade's clothes. **That 
 a reason to loosen the criterion.** Loosening it relabels unsettled artifacts as settled,
 which is the single thing B must not do.
 
-> **This survey's yield is an upper bound.** §B3's criterion is stability of the
-> *independent cluster* count; clustering does not exist yet (R8), so the query uses raw
-> `n_malicious` as a stand-in. Correlated engines moving together look like one change, so
-> real clustering can only make artifacts look *less* settled, never more.
+Note: **This survey's yield is an upper bound.** §B3's criterion is stability of the
+*independent cluster* count; clustering does not exist yet (R8), so the query uses raw
+`n_malicious` as a stand-in. Correlated engines moving together look like one change, so
+real clustering can only make artifacts look *less* settled, never more.
 
 **Produces:** `data/reports/b_survey.txt` — one row per era, seven columns. Human-read; its
 output is a go/no-go plus possibly revised convergence parameters, recorded in `decisions/`
@@ -123,9 +115,7 @@ before anything is drawn.
 **Done when** you can say how many labellable artifacts exist **per era**, and whether that
 is materially more than A's cohort *spread across time* — not merely larger in total.
 
----
-
-## Step B2 · Confirm PE — **Postgres, not OpenSearch**
+## Step B2 · Confirm PE — Postgres, not OpenSearch
 
 A's step 3 does not apply. Use the Postgres-side test:
 
@@ -151,8 +141,6 @@ disagreement rate against ES on the overlap.
 
 **Done when** the disagreement rate is known and small enough to state in a result.
 
----
-
 ## Step B3 · Draw — era × agreement
 
 A's two-tier shape — a base pull, then `01b_draw.py` over it — with two changes:
@@ -172,14 +160,14 @@ computed per cell.
 **Done when** the three draw checks (target met or under-fill reported, `π ≤ 1`, row count equals Σ `n_draw`) pass *per cell*, and no era is
 silently absent.
 
----
-
-## Step B4 · The era probe — **a gate, not a report**
+## Step B4 · The era probe — a gate, not a report
 
 **New, and blocking.** Before any model is fitted:
 
-> Train a classifier to predict **era** from the feature set. **Above ~0.6 AUC, reject the
-> draw.**
+<blockquote>
+Train a classifier to predict <strong>era</strong> from the feature set. <strong>Above ~0.6 AUC, reject the
+draw.</strong>
+</blockquote>
 
 If era is predictable from the features, the model will use it — missingness from engine
 roster drift correlates almost perfectly with age, so a model would learn *"many absent
@@ -196,19 +184,15 @@ The ranking is the useful part: it names which columns are leaking era.
 **Done when** the probe is at or near chance. This is the same machinery as stage 06's
 provenance probe, third use.
 
----
-
 ## Step B5 · Snapshot
 
 As A's step 5, with `estimand: B` and its own version stamped into the manifest. **Never
 written into A's snapshot directory** — two label definitions in one place is the failure
 mode both estimands exist to avoid.
 
----
-
 ## Sequencing against A
 
-| | |
+| &nbsp; | &nbsp; |
 |---|---|
 | **A first, always** | A's churn rate is the evidence that sets B's `min_elapsed_days`. B cannot produce it — B defines churn away |
 | **B needs no waiting** | no rescan, no horizon. Once B0 and B1 pass, B runs straight through |
@@ -217,8 +201,6 @@ mode both estimands exist to avoid.
 That shared slice is worth producing **even if B is never built**: the disagreement rate
 between A-labels and B-labels on the same artifacts is the cost of the 30-day horizon, in
 the only units that matter.
-
----
 
 ## What can go wrong that cannot in A
 

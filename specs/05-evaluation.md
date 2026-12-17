@@ -1,11 +1,11 @@
-# 05 — Evaluation
+# 05. Evaluation
 
-## Scope
+**Scope**
 
 What testing means here, which numbers to produce, and the rules that make them worth
 anything.
 
-## Invariants
+**Invariants**
 
 - **The test split is opened once.**
 - No metric is ever quoted without its baselines.
@@ -33,13 +33,13 @@ Enforcement is physical, not procedural:
 
 Treat any code outside stage 09 that reads the test split as a bug.
 
-Note that stage 08 (calibrate) deliberately fits on **validate**, not test — a stage that
+Note: stage 08 (calibrate) deliberately fits on **validate**, not test — a stage that
 both fits and measures cannot honour the rule above.
 
 ## Reading the gold slice
 
 The gold slice measures how wrong the cheap label is
-([`03-labels.md`](./03-labels.md#why-the-gold-slice-matters-more-than-its-size-suggests)).
+([`03-labels.md`](./03-labels.md#Why-the-gold-slice-matters-more-than-its-size-suggests)).
 Stage 07c reads it, under rules that are fixed before a verdict is first joined to anything
 the pipeline holds:
 
@@ -47,7 +47,7 @@ the pipeline holds:
   it. After that a verdict changes only through a dated revision recorded with the run.
 - **The numbers are named in advance.** The three numbers, their weights, their error bars
   and the side readings are the stage's contract
-  ([`04-pipeline.md`](./04-pipeline.md#stage-contracts), 07c). A reading thought of after
+  ([`04-pipeline.md`](./04-pipeline.md#Stage-contracts), 07c). A reading thought of after
   the first look is added as a dated side reading and never replaces one of the three.
 - **Two kinds of error bar.** Files resampled within their group answer for the files of
   this window. Whole programs resampled answer for programs not seen, and that interval is
@@ -78,18 +78,18 @@ the pipeline holds:
 Aggregate metrics routinely hide two large errors pointing in opposite directions, which
 is why the per-slice row is not optional.
 
-> **The §1 slice is the headline, because training is broader than the reference
-> population.** Estimand §10 lets the model learn from the whole store, feeds included;
-> §1 is the narrow frame the probability actually speaks about. A pooled metric mixes
-> them, and feed artifacts are easy — ingested largely because they are already known
-> malware — so pooling inflates the number with exactly the rows we are not trying to be
-> good at. A model that is excellent on feeds and mediocre on customer submissions must
-> not be able to report a good score, and only the sliced metric stops it.
->
-> Quote pooled AUC nowhere. If a single number is needed, it is the one computed on §1's
-> population, reweighted by `1/π_i` — and, since
-> [`0016`](../decisions/0016-convergence-label-and-within-band-gate.md), inside the contested
-> band at T: pooled, the two consensus bands own the number under any sane label.
+Note: **The §1 slice is the headline, because training is broader than the reference
+population.** Estimand §10 lets the model learn from the whole store, feeds included;
+§1 is the narrow frame the probability actually speaks about. A pooled metric mixes
+them, and feed artifacts are easy — ingested largely because they are already known
+malware — so pooling inflates the number with exactly the rows we are not trying to be
+good at. A model that is excellent on feeds and mediocre on customer submissions must
+not be able to report a good score, and only the sliced metric stops it.
+
+Note: Quote pooled AUC nowhere. If a single number is needed, it is the one computed on §1's
+population, reweighted by `1/π_i` — and, since
+[`0016`](../decisions/0016-convergence-label-and-within-band-gate.md), inside the contested
+band at T: pooled, the two consensus bands own the number under any sane label.
 
 ## Process stability — the seed-reshuffle noise band, made operational
 
@@ -112,7 +112,7 @@ whose membership is unstable — and is fixed in §9, not by picking the best se
 byte-identical cohorts and models. Any difference is a pipeline bug.
 
 **On a base that is its own cohort** — the forced rescans of
-[`12`](./12-api-slice-pilot.md), every row drawn with `π = 1` — step 1 cannot vary: a new
+[`12`](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach), every row drawn with `π = 1` — step 1 cannot vary: a new
 seed draws the same cohort and the temporal split is deterministic. Stage `07b_noise_band.py`
 is the same measurement in the form that base allows: `stability_runs` repeats of a
 family-grouped, label-stratified K-fold over every trainable row outside the test fold, the

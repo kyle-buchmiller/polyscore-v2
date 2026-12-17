@@ -1,11 +1,11 @@
-# 99 — Open questions
+# 99. Open questions
 
 Known follow-ups — decisions **we** owe. Move an item into a spec once it is decided, and
 record the decision in `decisions/`.
 
-Asks on **other teams** live in [`07-requests.md`](./07-requests.md). If an item needs
+Asks on **other teams** live in [`07-requests.md`](./07-requests.md#Requests). If an item needs
 somebody else to build something, it belongs there, not here. Work that only becomes
-*possible* once the retrain succeeds lives in [`08-future-work.md`](./08-future-work.md) —
+*possible* once the retrain succeeds lives in [`08-future-work.md`](./08-future-work.md#Future-work) —
 this file is what blocks us now.
 
 ## Blocking the pilot
@@ -16,9 +16,9 @@ this file is what blocks us now.
 - **Gold slice ownership.** Who adjudicates the 200 files, against what written rubric,
   and where do the labels live? Nothing in this repo produces grade-3 labels today. **Partly
   decided 2026-11-12:** Kyle Buchmiller leads the adjudication; the 200 are drawn
-  (`03b_gold_draw.py`, [12 § Forced rescans](./12-api-slice-pilot.md)). **Answered
+  (`03b_gold_draw.py`, [12 § Forced rescans](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach)). **Answered
   2026-12-01:** the conventions that apply the rubric are written
-  ([03 § How the gold slice is adjudicated](./03-labels.md#how-the-gold-slice-is-adjudicated)),
+  ([03 § How the gold slice is adjudicated](./03-labels.md#How-the-gold-slice-is-adjudicated)),
   stage 03c imports the signed-off table as grade-3 rows, and stage 07c reads it. Still
   open: a second adjudicator for the inter-analyst agreement below.
 - **Engine clustering.** The label rules require counting *independent clusters*, not
@@ -39,7 +39,7 @@ this file is what blocks us now.
   change the plan rather than the parameter: a p90 far beyond the horizon means most labels
   are not T+30 labels, and gaps that are systematically longer for contested artifacts than
   for consensus ones mean the heterogeneity tracks difficulty.
-- ~~**The §9 band thresholds, and the answering-engine floor.**~~ — **revised 2026-11-03,
+- <del>**The §9 band thresholds, and the answering-engine floor.**</del> — **revised 2026-11-03,
   by judgement** ([`0012`](../decisions/0012-band-edges-halved.md)): the edges are halved
   to `0.1` / `0.4` with consensus malicious at `m ≥ 0.5`, because nothing on this roster
   reaches `m = 1` at normal coverage; the floor is provisionally 10. What is still owed is
@@ -52,7 +52,7 @@ this file is what blocks us now.
   that has to sit behind it.
 - **How the signature bands are applied.** Leadership requires three pinned outputs on
   signature state — 0.0 trusted source, 0.1 vendor-signed, nothing unsigned below 0.33
-  ([06 § 8](./06-signals.md)). A rule layer after the combiner is the proposed shape. Owed:
+  ([06 § 8](./06-signals.md#Signals-and-the-combiner)). A rule layer after the combiner is the proposed shape. Owed:
   the definition of *valid signature* in DN-8374's terms (weak digest? expired but
   countersigned?); the trusted-source list and its owner (R9); whether known-good rows move
   from NULL (R4) to 0.0; how a pinned value is shown in `components` when it has no logit;
@@ -61,7 +61,7 @@ this file is what blocks us now.
 ## Blocking the composite
 
 The platform capabilities the composite depends on have moved to
-[`07-requests.md`](./07-requests.md) — they are asks on other teams rather than decisions
+[`07-requests.md`](./07-requests.md#Requests) — they are asks on other teams rather than decisions
 we owe. Specifically R1 (random detonation arm), R5 (bulk sandbox reports), R7
 (certificate reputation) and R8 (engine independence clusters).
 
@@ -90,7 +90,7 @@ only access.
 - **Which community polyfeeder submits into** — a per-sink DB config, not a static value.
   If feeds land in a private community the `_public` filter already excludes them and the
   `scan_config` filter is belt-and-braces; if not, both are load-bearing.
-- ~~**`any_detections`**~~ — **settled 2026-09-29 on stage.** The column is `NOT NULL
+- <del>**`any_detections`**</del> — **settled 2026-09-29 on stage.** The column is `NOT NULL
   DEFAULT false`, so it is non-null on every row *by default* and never set true (519/519
   non-null, 0 true). Both code reads were partly right: it is defaulted, not assigned. It
   carries no information — use the `detections` JSONB.
@@ -135,7 +135,7 @@ only access.
   shares and percentiles. **The base pull cannot sample** — `π` needs every labellable row —
   so `02_base_pull.sql` as one statement is the step that will fail first on prod, where
   `artifactinstance` is tens of times larger. The restructure is the pattern the assertions
-  pull already uses: one scan statement (`scoped` + `first_ever` → sha256, T, scan_config,
+  pull already uses: one scan statement (`scoped` + `first_ever` → sha256, T, scan\_config,
   to the client), then **chunked per-artifact statements** keyed `= ANY(array)` for the
   label scan and the verdict counts, then the assertions chunks. Bounded statement time,
   resumable by chunk, and no single statement anywhere near a timeout. On prod, `first_ever`
@@ -159,7 +159,7 @@ only access.
 ## Blocking a real model
 
 - **Admitting the injection arm into a run.** Stage 00c writes the arm beside the cohort
-  ([12 § The injection arm](./12-api-slice-pilot.md), [0015](../decisions/0015-injection-arm-from-the-index-authenticode-and-virustotal.md))
+  ([12 § The injection arm](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach), [0015](../decisions/0015-injection-arm-from-the-index-authenticode-and-virustotal.md))
   and nothing downstream reads it yet. Owed, in one change: 03 labels an
   `injected_known_good` row `benign` at grade 2 by attestation instead of `undecidable /
   no_label_scan_assertions`; 06 fits the injected-vs-organic probe it reports as `n/a`
@@ -169,7 +169,7 @@ only access.
   capped so they do not swamp the few flagged ones is the same decision.
 
 - **The provisional label restates the T band (measured 2026-11-10 on the forced
-  cohort, [12 § Forced rescans](./12-api-slice-pilot.md)).** Baseline 3 scores 0.999 AUC
+  cohort, [12 § Forced rescans](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach)).** Baseline 3 scores 0.999 AUC
   on validate, estimand §8's stop. Under [0011](../decisions/0011-provisional-pilot-rules.md)
   benign means no malicious verdict at the label scan and malicious means a specific-family
   consensus, so the band at T decides the label almost everywhere: 896 of 920 benign were
@@ -184,7 +184,7 @@ only access.
   the answer column reads movement between the scans (growth is malicious, no growth is
   benign, `stayed_contested` provisional) and the gate is scored within band — measured at
   0.58 for the count and 0.84 for a model on engine identities in the contested band.
-  Implemented and rerun 2026-11-12 ([12 § Forced rescans](./12-api-slice-pilot.md)): the
+  Implemented and rerun 2026-11-12 ([12 § Forced rescans](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach)): the
   count reads 0.577 in the contested band on train + validate and the models 0.73 on
   validate; the noise band measured the same day (5 × 5 family-grouped folds) puts the
   model's lead at +0.12 for (b) and +0.28 for (c) with the worst repeat still ahead, so
@@ -192,7 +192,7 @@ only access.
   against gold 2026-12-02:** it holds on the cheap label only, and the provisional
   negatives are mostly not benign (the next item).
 - **The cheap label of the contested band does not stand for malice (read against gold
-  2026-12-02, [12 § Runs](./12-api-slice-pilot.md#runs)).** A file whose detections grew
+  2026-12-02, [12 § Runs](./12-api-slice-pilot.md#Runs)).** A file whose detections grew
   is never `benign` in the gold slice and `malicious` for fewer than two in five; a
   provisional negative is `benign` for about one in six and `malicious` for more than two
   in five, and 0.85 of the band's `malicious` files carry it. On adjudicated labels
@@ -217,7 +217,7 @@ only access.
 - **Files or programs as the unit.** Two programs hold 72 of the 100 gold files whose
   detections grew, and three programs carry the size of the models' deficit against gold.
   Counting files lets a few bulk programs define the label and the metric. The
-  program-level numbers are in [12 § Runs](./12-api-slice-pilot.md#runs); the unit of the
+  program-level numbers are in [12 § Runs](./12-api-slice-pilot.md#Runs); the unit of the
   wider-window run is not decided.
 - **The program key of the gold reading.** Stage 07c is given its program table
   (`--programs`), built outside the pipeline. The table and the header build id do not
@@ -243,16 +243,16 @@ only access.
 - **The gold slice after the memory-image rule.** 140 of the 200 files of `forced-a`'s gold
   slice are memory images by their bytes and are out of the training population; 60 remain.
   Answered 2026-11-23 (Kyle): the slice is topped up from `forced-c`'s contested band, the
-  60 kept and 140 drawn with no rescan ([12 § Runs](./12-api-slice-pilot.md#runs)), and the
+  60 kept and 140 drawn with no rescan ([12 § Runs](./12-api-slice-pilot.md#Runs)), and the
   memory images are not adjudicated. How copies are judged, answered 2026-12-01: one
   verdict per program, each copy's own bytes checked against it
-  ([03 § How the gold slice is adjudicated](./03-labels.md#how-the-gold-slice-is-adjudicated)).
+  ([03 § How the gold slice is adjudicated](./03-labels.md#How-the-gold-slice-is-adjudicated)).
   By the adjudicator's groups and the program keys together the 200 files are 66 programs.
 - **What the byte rule cannot see.** A capture taken before the loader ran and written back
   into file layout at its link-time base has every field a file as built has, and so has a
   managed assembly rebuilt into file layout. 524 of `forced-c`'s 9,500 files show no
   evidence either way, 238 of them in the contested band: packed files, and files with no
-  import table a reader can follow ([12 § Bytes decide](./12-api-slice-pilot.md)). Two
+  import table a reader can follow ([12 § Bytes decide](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach)). Two
   independent reviews each found memory images the rules of the day had missed, so a third
   may too. Narrowing it further needs a signal outside the file's structure: the sandbox's
   own record of which artifacts it dumped, or DN-8811's tag once the upstream submitter is
@@ -261,9 +261,9 @@ only access.
 - **Undecided files in the training population.** The frame rule takes out what it calls a
   memory image and keeps the rest. By the one-file label 1,315 of `forced-c`'s 9,500 files
   are undecided, most of them with an overlay alone or no evidence
-  ([12 § What one file can say](./12-api-slice-pilot.md#what-one-file-can-say)). Measured
+  ([12 § What one file can say](./12-api-slice-pilot.md#What-one-file-can-say)). Measured
   2026-11-23: without them the contested band reads count 0.705, (b) 0.852 and (c) 0.893,
-  the same lead ([12 § Runs](./12-api-slice-pilot.md#runs)), and the pilot trains on the
+  the same lead ([12 § Runs](./12-api-slice-pilot.md#Runs)), and the pilot trains on the
   cohort as drawn (Kyle, 2026-11-23). Open for the wider-window run: whether its draw
   keeps them.
 - **Rebuilt captures and the frame.** A file presented to be executed or re-executed is a
@@ -295,23 +295,23 @@ only access.
   a retention job physically removes `artifactinstance` rows is unknown — confirm before
   relying on "history is never destroyed." Estimand B depends on the answer.
 - **Reference-population remeasurement.** Measured 2026-11-09 through the API slice
-  ([12 § Measured](./12-api-slice-pilot.md)): the pre-fix index held the *scanned* files,
+  ([12 § Measured](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach)): the pre-fix index held the *scanned* files,
   and about 35% of stored public PE files are ever scanned, so "37% indexed" was the
   scanned share, not a sampling loss. The §1 caveat should say so. Still open: stored-only
   files carry no PolyScore, so they fall outside §1 by construction; say that explicitly.
 - **Natural rescans are too rare to label a 10k training cohort** (measured 2026-11-09,
-  [12 § Measured](./12-api-slice-pilot.md)): about 10⁻⁴ of scanned public PE files get a
+  [12 § Measured](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach)): about 10⁻⁴ of scanned public PE files get a
   later scan 30+ days after T. **Decided the same day by [0014](../decisions/0014-forced-rescans-for-the-training-arm.md)**:
   the training arm is labelled by forced rescans too. The *standing* source of
   time-separated labels at scale is DN-8721 (the label rescanner in artifact-index),
   delivered through the exporter DN-8712.
 - **Arbitration as the label source.** The marketplace's own T + 14 d second look
-  ([12 § Arbitration](./12-api-slice-pilot.md)) would be the free rescanner, but as deployed
+  ([12 § Arbitration](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach)) would be the free rescanner, but as deployed
   its ground truth is ClamAV's T verdict restated (983 of 983 agree), one arbiter never
   answers and one never votes. Open: fix and broaden the arbiter roster (engines whose
   knowledge moves in two weeks) versus the budgeted rescanner of DN-8721, or both.
 - **PolyScore's input set is the reveal-time view, not the eventual assertions.** Measured
-  2026-11-10 ([12 § deviation 5](./12-api-slice-pilot.md)): artifact-index computes
+  2026-11-10 ([12 § deviation 5](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach)): artifact-index computes
   `detections` and the PolyScore once, in `post_reveal_tasks`, from the assertions the read
   replica showed when the reveal task ran; an assertion landing later reaches the assertions
   table only. On the cohort's T scans the column is short on 27% of files (by 1–2); on the

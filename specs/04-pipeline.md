@@ -1,17 +1,17 @@
-# 04 — Pipeline
+# 04. Pipeline
 
-## Scope
+**Scope**
 
 The nine stages, what each reads and writes, and the contract between them.
 
-## Invariants
+**Invariants**
 
 - Each stage does one job, reads the previous stage's output, and writes its own.
 - A stage can be re-run without redoing the ones before it.
 - Only stage 09 reads the test split.
 - Stage 08 **fits**; stage 09 **measures**. Nothing fits and measures.
 
-## Rendered as a diagram
+**Rendered as a diagram**
 
 [**Build and Serve**](https://claude.ai/artifact/EHDK37N6ZgJ8EjpHaa5wKZ) draws these stages top to bottom — each row showing the
 process, the library that performs it, and the file it writes — alongside a *slot table*
@@ -65,7 +65,7 @@ public metadata index over a first-scan window, with `π = 16^-k` recorded, plus
 that sizes the prefix for a 10k cohort. It stands in for 01a's base until the exporter
 (DN-8712) ships; the deviations it forces — the index's first scan as T, the latest scan as
 the label, engines by display name, no provenance and so no calibration — are the contract
-of [`12-api-slice-pilot.md`](./12-api-slice-pilot.md).
+of [`12-api-slice-pilot.md`](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach).
 
 **00b · forced rescans** ([`0014`](../decisions/0014-forced-rescans-for-the-training-arm.md)).
 Five resumable phases over API slices of a month already `horizon_days` old. `static` is a
@@ -98,7 +98,7 @@ resume over the same logs. `draw --continues <run>` makes that top-up a new run:
 unless every file the earlier run drew and that is still in frame is drawn again in its
 band, and it seeds the new run's `rescans.jsonl` and `renders.jsonl` with the earlier run's
 records of those files, so the earlier run's outputs stand and only the new files are
-rescanned. Contract and deviations: [`12`](./12-api-slice-pilot.md) § Forced rescans and
+rescanned. Contract and deviations: [`12`](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach) § Forced rescans and
 § Memory images are out of frame.
 
 **00c · the injection arm** ([`0015`](../decisions/0015-injection-arm-from-the-index-authenticode-and-virustotal.md)).
@@ -118,7 +118,7 @@ candidate is counted by status (`chain_unpinned`, `ours_failed`, `vt_not_signed`
 `vt_other_root`, `vt_unknown`, `render_missing`, `not_confirmed`) with its evidence in
 `confirm.parquet`. The arm is **not merged into the run cohort** by this stage: 02 → 09
 weight rows by `1/pi`, and admitting the arm is the change recorded in
-[`99`](./99-open-questions.md). Contract: [`12`](./12-api-slice-pilot.md) § The injection arm.
+[`99`](./99-open-questions.md#Open-questions). Contract: [`12`](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach) § The injection arm.
 
 **01 · extract — two tiers** ([`0010`](../decisions/0010-natural-rescans-for-training-forced-for-validation.md)).
 
@@ -178,7 +178,7 @@ without it.
 
 **Non-candidates are dropped here, not labelled.** EICAR, test files, and artifacts the
 PE parser rejected were never in the running, so they are filtered at extraction with
-**the count reported** — `excluded` is a cohort filter, not a label ([`03-labels.md`](./03-labels.md)).
+**the count reported** — `excluded` is a cohort filter, not a label ([`03-labels.md`](./03-labels.md#Labels)).
 An unreported filter is silent shrinkage, which is the same failure as an unreported
 `undecidable` rate arriving two stages later. Write one parquet plus a
 manifest recording the query, the window, the row count and a content hash. *The
@@ -193,7 +193,7 @@ neighbouring band, which would silently change the draw. No modelling. **Read it
 the real sample size is 200 and treating 10,000 as meaningful is a mistake that will
 propagate into every confidence interval.
 
-**03 · label.** Apply the [`03-labels.md`](./03-labels.md) rules at the label scan:
+**03 · label.** Apply the [`03-labels.md`](./03-labels.md#Labels) rules at the label scan:
 `labels.label_by_movement`, the movement rule of estimand §3
 ([`0016`](../decisions/0016-convergence-label-and-within-band-gate.md)). Write one of the
 **four** pilot labels per file with its grade, reason, source and horizon;
@@ -225,7 +225,7 @@ size. The per-stratum split is the cheap check that labelling tracks difficulty 
 
 **03b · gold draw.** The 200-file gold slice of
 [`0004`](../decisions/0004-labels-time-separated-for-the-pilot.md) and
-[`03-labels.md`](./03-labels.md): drawn **at random** from the contested band at T, never
+[`03-labels.md`](./03-labels.md#Labels): drawn **at random** from the contested band at T, never
 by a model's score, in two equal groups — files whose detections accrued (`malicious`,
 reason `grew` or `consensus`) and files that stayed contested (the provisional negatives)
 — so both outcomes of the cheap label get checked. Every row's inclusion probability is
@@ -240,7 +240,7 @@ come back as grade-3 rows beside the grade-1 ones, through stage 03c.
 `03b --continues <run>` under the next run keeps the files of that run's slice that are
 still eligible, each in the group its label gives it now, and fills every group back up at
 random from the rest of its pool: a top-up on counts, never on performance
-([`01-estimand.md` § Augmentation](./01-estimand.md#augmentation)). A file reaches such a
+([`01-estimand.md` § Augmentation](./01-estimand.md#Augmentation)). A file reaches such a
 slice two ways and `pi_gold` counts both: `p_kept + (1 − p_kept) × p_new`. `p_kept` is
 `k / M`: of the `M` files of today's pool that were in the file's earlier pool, `k` were in
 the earlier slice, and given `k` they are a random `k` of the `M`. `p_new` is the group's
@@ -266,7 +266,7 @@ off (`--signed-off`). A group names a program: `A (first form)` and `A (second f
 program `A`, and a row whose group begins with `single` stands alone. The table stays under `data/`, as
 every list of sample hashes does. The checks are `src/polyscore_v2/gold.py`.
 
-**04 · features.** Build the ~120 numeric columns from [`02-data.md`](./02-data.md).
+**04 · features.** Build the ~120 numeric columns from [`02-data.md`](./02-data.md#Data).
 The engine-verdict columns pivot from the base's assertions Parquet. The PE static block
 comes **from OpenSearch in bulk** for artifacts in the post-September index — it is
 time-invariant and fully indexed there, which removes the per-artifact psstorage fetch
@@ -281,18 +281,18 @@ variant, clearly named as the optimistic one. Every fold carries 03's `band_t` a
 `m` on a trainable row: both come from the same T assertions, so a disagreement means
 the two stages read different bases.
 
-> **The forced validation tranche is not a split of the training draw.** It is drawn
-> separately, blind to rescan history, and labelled by forced rescan — so it is the one
-> set whose selection and gap are ours. The train/validate/test split here is *within*
-> the natural-rescan draw; the forced set sits outside it and is what §8's decision and
-> §11's stability measurement are judged on.
+Note: **The forced validation tranche is not a split of the training draw.** It is drawn
+separately, blind to rescan history, and labelled by forced rescan — so it is the one
+set whose selection and gap are ours. The train/validate/test split here is *within*
+the natural-rescan draw; the forced set sits outside it and is what §8's decision and
+§11's stability measurement are judged on.
 
-> **Split first, rebalance second — and only the training fold.** The validate and test
-> folds keep natural prevalence, reconstructed by `1/π_i` weights from §9. Rebalancing
-> before the split contaminates calibration and test invisibly: the reliability diagram
-> comes out beautiful and means nothing, because it was measured against a prevalence we
-> manufactured. The injection arm is training-fold-only for the same reason, and is
-> excluded from every prevalence estimate.
+Note: **Split first, rebalance second — and only the training fold.** The validate and test
+folds keep natural prevalence, reconstructed by `1/π_i` weights from §9. Rebalancing
+before the split contaminates calibration and test invisibly: the reliability diagram
+comes out beautiful and means nothing, because it was measured against a prevalence we
+manufactured. The injection arm is training-fold-only for the same reason, and is
+excluded from every prevalence estimate.
 
 **06 · baselines.** The four baselines from estimand §7, before any model exists. **The
 most informative half hour in the project**: baseline 3 tells you immediately whether
@@ -344,10 +344,10 @@ indicators, and an unscaled L2 fit over them collapses every coefficient toward 
 (measured on `forced-a`: a coefficient norm of 3 × 10^-15, the model a constant with a
 residual ranking). Every validate AUC is printed per band at T beside the count at T.
 
-> Prediction worth recording before the run: (b) will land close to (c), and the gap
-> between (a) and (b) — an *encoding* change, not a model change — will dwarf both. If
-> so, the pilot has taught the most useful lesson available: representation beats
-> algorithm.
+Note: Prediction worth recording before the run: (b) will land close to (c), and the gap
+between (a) and (b) — an *encoding* change, not a model change — will dwarf both. If
+so, the pilot has taught the most useful lesson available: representation beats
+algorithm.
 
 Drop `class_weight` entirely rather than replacing it, and use **no synthetic
 oversampling** (SMOTE and relatives): interpolating between sparse binary engine responses
@@ -372,7 +372,7 @@ that estimate comes from a separately drawn adjudicated sample (R3). Balancing d
 avoid the label problem; it raises R3's priority.
 
 **07b · noise band.** The seed-reshuffle noise band of estimand §11 and
-[`05-evaluation.md`](./05-evaluation.md) § Process stability, in the form the base allows.
+[`05-evaluation.md`](./05-evaluation.md#Evaluation) § Process stability, in the form the base allows.
 The designed form — `stability_runs` run draws with different seeds, every model scored on
 the shared validation set — needs a base larger than its cohort; on a base that *is* its
 cohort (the forced rescans, every row drawn with `π = 1`) a new seed draws the same cohort
@@ -391,7 +391,7 @@ than its cohort runs the designed form instead; this stage is its stand-in and s
 its header.
 
 **07c · gold.** The cheap label and the scorers, read against the adjudicated verdicts of
-the gold slice. The rules of the reading are [`05-evaluation.md`](./05-evaluation.md)
+the gold slice. The rules of the reading are [`05-evaluation.md`](./05-evaluation.md#Evaluation)
 § Reading the gold slice; this is what the stage computes. Three numbers, each raw on the
 slice and reweighted by `1/π` with the draw's recorded `pi_overall`:
 
@@ -442,13 +442,13 @@ rate. Filter on `provenance` before fitting anything here. The *calibrator* (bas
 probability, Platt or beta — **not isotonic** at pilot volumes, where it fits the
 calibration set exactly and looks wonderful for the wrong reason) and the *combiner*
 (the small fitted model over base score plus signal indicators, per
-[`06-signals.md`](./06-signals.md)). Both are versioned separately from the base model
+[`06-signals.md`](./06-signals.md#Signals-and-the-combiner)). Both are versioned separately from the base model
 because they refit on a different cadence.
 
-> **Why this is not part of stage 09.** This stage *fits* — it changes the model. Stage 09
-> *measures* under a look-once rule. A stage that does both cannot honour that rule: look
-> at the reliability diagram, refit the calibrator, and the test set has been spent
-> without anyone noticing. Separating them is what makes the rule enforceable.
+Note: **Why this is not part of stage 09.** This stage *fits* — it changes the model. Stage 09
+*measures* under a look-once rule. A stage that does both cannot honour that rule: look
+at the reliability diagram, refit the calibrator, and the test set has been spent
+without anyone noticing. Separating them is what makes the rule enforceable.
 
 Until grade-3 labels exist the combiner cannot be fitted; per decision 0005 its
 coefficients are expert-set **in log-odds** and the score carries
@@ -468,7 +468,7 @@ extraction targets — `pe-gate`, `survey`, `base` — need the Postgres tunnel 
 order from an existing base. `make rehearsal` is the stage run of 2026-10-05 start to
 finish. Both deliberately stop before stage 09: `make evaluate` is invoked by hand, once,
 after the model, calibrator and combiner are all frozen — see
-[`05-evaluation.md`](./05-evaluation.md). The run is named by `POLYSCORE_RUN_ID`,
+[`05-evaluation.md`](./05-evaluation.md#Evaluation). The run is named by `POLYSCORE_RUN_ID`,
 `POLYSCORE_COHORT_SIZE`, `POLYSCORE_RANDOM_SEED` and `POLYSCORE_BASE_SNAPSHOT`;
 `BASELINES_FLAGS`, `CALIBRATE_FLAGS` and `OVERWRITE` carry the flags the stages explain.
 Measured 2026-10-06: a second run id from the same base reproduces the first byte for

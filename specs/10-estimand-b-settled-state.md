@@ -1,27 +1,25 @@
-# 10 — Estimand B: settled-state labels over a decade
+# 10. Estimand B: settled-state labels over a decade
 
-## Scope
+**Scope**
 
 An **alternative** estimand that trades A's clean horizon for breadth of age, so the two
-can be compared. Written as a **delta against [`01-estimand.md`](./01-estimand.md)**
+can be compared. Written as a **delta against [`01-estimand.md`](./01-estimand.md#The-estimand)**
 (Estimand A) — anything not restated here is identical to A.
 
-## Status
+**Status**
 
 **PROPOSED. Not frozen. No version number yet.** A is the pilot; this is the comparison
 arm. It becomes frozen — and acquires `ESTIMAND_B_VERSION = 1` — only if the go/no-go in
 §B8 says to build it. Rationale in
 [`0009`](../decisions/0009-a-second-estimand-for-aged-artifacts.md); how to run it in
-[`11-extraction-runbook-b.md`](./11-extraction-runbook-b.md).
+[`11-extraction-runbook-b.md`](./11-extraction-runbook-b.md#Extraction-runbook-Estimand-B).
 
-## Invariants
+**Invariants**
 
 - **B never mixes with A in one cohort.** Two label definitions in one column is the
   failure this whole repo exists to avoid. They are separate draws, separate models,
   separate snapshots, compared explicitly.
 - Every field below is stated as *same as A* or *differs, because …*. No silent divergence.
-
----
 
 ## Why a second estimand at all
 
@@ -39,13 +37,11 @@ three things:
 
 B exists to measure what that trade cost.
 
----
-
 ## The one structural difference
 
 Everything else follows from this:
 
-| | A | B |
+| &nbsp; | A | B |
 |---|---|---|
 | Label is | the state at **T+30** | the state once it has **converged** |
 | Criterion | **time-based** | **stability-based** |
@@ -58,9 +54,7 @@ artifact has demonstrably stopped moving, a longer gap adds nothing and costs no
 That is why B can use a 5-year-old artifact and A cannot. It is also why **B must verify
 convergence rather than assume it**: an unsettled old artifact is not a settled one.
 
----
-
-## §B1 · Reference population — *differs*
+## §B1 · Reference population — differs
 
 Windows PE, customer-submitted, public community — **same filters as A**, but spanning the
 **full history of the index** rather than a recent window.
@@ -69,24 +63,20 @@ Windows PE, customer-submitted, public community — **same filters as A**, but 
 artifactinstance` — "ten years" is an assumption. The population may be considerably
 younger, which changes how much breadth B actually buys.
 
-> ⚠️ **Schema evolution is a trap peculiar to B.** A's filters (`scan_config`, `actions`,
-> `meta_community`) are columns that were *added at some point*. On a row that predates a
-> column, the value is NULL — and `scan_config IS DISTINCT FROM 'feed'` passes every one of
-> them, regardless of what the row actually was. **Before trusting any filter over a long
-> window, read the migration history and establish when each column began being written.**
-> A filter that silently becomes a no-op on old data is how a feed-contaminated cohort
-> would enter without anyone noticing.
+Note: ⚠️ **Schema evolution is a trap peculiar to B.** A's filters (`scan_config`, `actions`,
+`meta_community`) are columns that were *added at some point*. On a row that predates a
+column, the value is NULL — and `scan_config IS DISTINCT FROM 'feed'` passes every one of
+them, regardless of what the row actually was. **Before trusting any filter over a long
+window, read the migration history and establish when each column began being written.**
+A filter that silently becomes a no-op on old data is how a feed-contaminated cohort
+would enter without anyone noticing.
 
----
-
-## §B2 · Scoring moment — *same as A*
+## §B2 · Scoring moment — same as A
 
 Bounty reveal, at the artifact's **first** sighting. Features are as-of that instant, per
 the same as-of rule. What changes is only where the label comes from.
 
----
-
-## §B3 · Label definition — *same taxonomy, different derivation*
+## §B3 · Label definition — same taxonomy, different derivation
 
 The four labels of A §3, unchanged. The derivation differs:
 
@@ -113,9 +103,7 @@ from the other side.
 **Its grade is still 1.** Settled or not, it is engine-derived, so it may train and may
 never calibrate. Both estimands hit the same wall, and only R3 gets past it.
 
----
-
-## §B4 · Horizon — *replaced*
+## §B4 · Horizon — replaced
 
 A's T+30 (with a T+180 churn re-check) is replaced by the convergence criterion in §B3.
 There is no horizon parameter in B.
@@ -126,9 +114,7 @@ malicious later; B assumes that process has completed. So the two estimands answ
 complementary questions, and **A's churn rate is what tells us whether B's convergence
 criterion is set correctly.** Run A first.
 
----
-
-## §B5 · Split policy — *differs, and this is B's main prize*
+## §B5 · Split policy — differs, and this is B's main prize
 
 Forward in time and family-grouped, as in A — but over years rather than weeks, which makes
 a genuinely informative split possible:
@@ -139,15 +125,11 @@ a genuinely informative split possible:
   model's useful shelf life in months — an operationally actionable number that nothing
   else in this repo produces, and the input to how often retraining must happen (F10).
 
----
-
-## §B6 · Primary metric — *same as A*
+## §B6 · Primary metric — same as A
 
 ROC-AUC on the §1 slice, reweighted by `1/π_i`. Never pooled, never accuracy.
 
----
-
-## §B7 · Baselines — *A's four, plus two that only exist here*
+## §B7 · Baselines — A's four, plus two that only exist here
 
 | # | Baseline | Tells you |
 |---|---|---|
@@ -157,8 +139,6 @@ ROC-AUC on the §1 slice, reweighted by `1/π_i`. Never pooled, never accuracy.
 
 Baseline 6 is the question the product actually asks. If B beats A on *current* traffic,
 breadth was worth more than horizon cleanliness, and the pilot's design should change.
-
----
 
 ## §B8 · Decision rule — the comparison
 
@@ -191,9 +171,7 @@ matter, and it is worth producing even if B is never built.
 and A's churn rate suggests 30 days is leaving material accrual on the table. **Stop** if
 the era probe fails — a model that can identify the era is not measuring maliciousness.
 
----
-
-## §B9 · Sampling design — *A's §9, plus an era axis*
+## §B9 · Sampling design — A's §9, plus an era axis
 
 Stratify on engine agreement **and era**, targeting a roughly even artifact count per year
 rather than proportional representation — recent years dominate the raw population, which is
@@ -219,9 +197,7 @@ Two mitigations, both required:
    to predict *era* from the feature set. **Above ~0.6 AUC the draw is rejected.** Fix the
    features, never the threshold.
 
----
-
-## §B10 · Training population — *same posture as A*
+## §B10 · Training population — same posture as A
 
 Broad, feeds included, calibrate narrow. The `1/π_i` rule and the Postgres-only sourcing are
 unchanged.
@@ -236,8 +212,6 @@ row with `tool='pefile'` where `storage_path IS NOT NULL` (out-of-line ⇒ large
 That test is a heuristic, and it is **checkable**: run both tests on the post-September
 overlap where ES is trustworthy, and measure the disagreement. Do that before drawing.
 
----
-
 ## What B cannot do
 
 Stated plainly, so B is not oversold:
@@ -251,8 +225,6 @@ Stated plainly, so B is not oversold:
 - **It inherits whatever retention does.** Nothing in `artifact-index` writes `delete_at`,
   but whether some other service prunes rows is unknown — and B is the estimand that
   depends on the answer.
-
----
 
 ## Open questions specific to B
 

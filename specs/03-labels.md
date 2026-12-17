@@ -1,10 +1,10 @@
-# 03 — Labels
+# 03. Labels
 
-## Scope
+**Scope**
 
 The label taxonomy, the independence grades, and how the pilot's labels are produced.
 
-## Invariants
+**Invariants**
 
 - **The answer must come from somewhere the inputs did not.**
 - Grade 0 is banned. Grade 1 may train and may never calibrate.
@@ -35,22 +35,22 @@ Grade 1 is the pilot's training label. It breaks the fatal circularity because t
 carries information the features do not — but it is still engine-derived, so it can
 never validate a calibration curve.
 
-> **Third-party aggregators sit at grade 1, not above it.** VirusTotal and its equivalents
-> look like a cheap way to make labels ascertainable, and they are not: their engine
-> rosters overlap ours heavily, so the same vendors supply our *features* and their
-> *consensus*, and the label becomes partly a copy of the input. A model trained that way
-> learns to predict what the overlapping engines said — something it already has — and
-> estimand §8's `>0.97` stop rule fires, correctly.
->
-> The ceiling is structural, not incidental: **grade measures independence from engine
-> opinion**, so anything built out of aggregated engine opinion is capped at 1 however
-> mature the system producing it. It therefore cannot touch the actual bottleneck, which
-> is grade 3 — while the grade-1 path below already exists and costs nothing. Commercial
-> and contractual exposure is discussed in [`0006`](../decisions/0006-stratified-sampling-with-recorded-inclusion-probabilities.md);
-> the methodological objection stands on its own without it.
->
-> Only two things raise the grade, and both are internal: **detonation** (grade 2, gated
-> on R1) and **adjudication** (grade 3, gated on R3).
+Note: **Third-party aggregators sit at grade 1, not above it.** VirusTotal and its equivalents
+look like a cheap way to make labels ascertainable, and they are not: their engine
+rosters overlap ours heavily, so the same vendors supply our *features* and their
+*consensus*, and the label becomes partly a copy of the input. A model trained that way
+learns to predict what the overlapping engines said — something it already has — and
+estimand §8's `>0.97` stop rule fires, correctly.
+
+Note: The ceiling is structural, not incidental: **grade measures independence from engine
+opinion**, so anything built out of aggregated engine opinion is capped at 1 however
+mature the system producing it. It therefore cannot touch the actual bottleneck, which
+is grade 3 — while the grade-1 path below already exists and costs nothing. Commercial
+and contractual exposure is discussed in [`0006`](../decisions/0006-stratified-sampling-with-recorded-inclusion-probabilities.md);
+the methodological objection stands on its own without it.
+
+Note: Only two things raise the grade, and both are internal: **detonation** (grade 2, gated
+on R1) and **adjudication** (grade 3, gated on R3).
 
 ## Taxonomy
 
@@ -229,4 +229,4 @@ The analyses are static: no sample is executed. Each verdict carries a confidenc
 report that names the convention that carried it, argues the nearest other label and says
 what evidence would change it. The adjudicator of record reviews the rows that carry a
 written case for another label and signs the table off, and stage 03c imports it
-([`04-pipeline.md`](./04-pipeline.md#stage-contracts)).
+([`04-pipeline.md`](./04-pipeline.md#Stage-contracts)).

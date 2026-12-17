@@ -1,10 +1,10 @@
-# 02 — Data
+# 02. Data
 
-## Scope
+**Scope**
 
 What is collected, from which source, and the rule that keeps it honest.
 
-## Invariants
+**Invariants**
 
 - **Every feature must be true at or before the scoring moment.** Enforced in code, not by discipline.
 - Features key on the engine's **immutable address**, never its display name.
@@ -24,47 +24,47 @@ a different product.
 
 ## Where to pull from
 
-> **Postgres, never Elasticsearch.** The ES document holds exactly two scans —
-> `scan.first_scan` and `scan.latest_scan` — and is **overwritten on every rescan**, so it
-> is current-state only and cannot answer an as-of question. It also renders engine
-> identity as a *display name* resolved at write time from an external, mutable,
-> unversioned lookup, which is the mechanism behind the 2023 model's alias splitting.
-> Postgres stores the engine **address** and keeps every scan as its own row. The old
-> pipeline's live training path read from ES; that is one of the reasons it could not be
-> reconstructed.
->
-> **The one exception, and it is narrow.** ES is the *clean* test for "did the PE parser
-> succeed": a rejected `pefile` document is stripped to `{}` and removed entirely, so
-> `exists: pefile.imphash` is exact, with none of the out-of-line trap below. That test is
-> safe to take from ES precisely because it is **time-invariant** — a file's bytes do not
-> change, so whether `pefile.PE()` parsed them cannot drift. Nothing time-varying may come
-> from ES.
->
-> But ES carries `meta_community` and carries **neither `community` nor `scan_config`**, so
-> it cannot express the feed filter, while Postgres cannot cheaply express the PE filter.
-> **Cohort selection needs both stores**: Postgres for the filters and all history, ES for
-> PE confirmation.
->
-> **The same argument admits one more thing from ES: the PE static block itself.** The
-> index mapping carries 35 `pefile.*` fields (imphash, sections with entropy, the full
-> certificate object, imports, libraries, exports, every ASLR/DEP/CFG/SEH flag, rich-header
-> hash, pdb, compile date) and 14 `lief.*` fields (authentihash, signatures, signer,
-> signing time, verification). Those are properties of the **bytes**, which do not change,
-> so the overwritten-on-rescan document cannot drift on them. For artifacts in the
-> post-September index, stage 04 reads them from ES in bulk — through the Cloudflare-Access
-> door in [`09-extraction-runbook.md`](./09-extraction-runbook.md) — instead of one
-> psstorage blob fetch per artifact. Two caveats: `pefile.is_valid` and `is_suspicious` are
-> in the mapping but **written by nothing** (do not use them), and pre-September coverage
-> is ~37% and biased, so Estimand B still takes features from psstorage.
->
-> **One more exception, bounded and temporary.** While the replica is out of reach the pilot's
-> base is an **API slice** of this index ([`12-api-slice-pilot.md`](./12-api-slice-pilot.md),
-> [`0013`](../decisions/0013-pilot-data-from-the-public-api.md)): it reads the `first_scan`
-> sub-document, which is written once, and the `latest_scan` sub-document as of pull time,
-> recorded as such. It never reads the index for a chosen label scan.
->
-> Also indexed and reachable the same way, relevant later: `known_good` (R9's catalogue),
-> `cape_sandbox_v2` and `triage_sandbox_v0` (the sandbox signals in `06-signals.md`).
+Note: **Postgres, never Elasticsearch.** The ES document holds exactly two scans —
+`scan.first_scan` and `scan.latest_scan` — and is **overwritten on every rescan**, so it
+is current-state only and cannot answer an as-of question. It also renders engine
+identity as a *display name* resolved at write time from an external, mutable,
+unversioned lookup, which is the mechanism behind the 2023 model's alias splitting.
+Postgres stores the engine **address** and keeps every scan as its own row. The old
+pipeline's live training path read from ES; that is one of the reasons it could not be
+reconstructed.
+
+Note: **The one exception, and it is narrow.** ES is the *clean* test for "did the PE parser
+succeed": a rejected `pefile` document is stripped to `{}` and removed entirely, so
+`exists: pefile.imphash` is exact, with none of the out-of-line trap below. That test is
+safe to take from ES precisely because it is **time-invariant** — a file's bytes do not
+change, so whether `pefile.PE()` parsed them cannot drift. Nothing time-varying may come
+from ES.
+
+Note: But ES carries `meta_community` and carries **neither `community` nor `scan_config`**, so
+it cannot express the feed filter, while Postgres cannot cheaply express the PE filter.
+**Cohort selection needs both stores**: Postgres for the filters and all history, ES for
+PE confirmation.
+
+Note: **The same argument admits one more thing from ES: the PE static block itself.** The
+index mapping carries 35 `pefile.*` fields (imphash, sections with entropy, the full
+certificate object, imports, libraries, exports, every ASLR/DEP/CFG/SEH flag, rich-header
+hash, pdb, compile date) and 14 `lief.*` fields (authentihash, signatures, signer,
+signing time, verification). Those are properties of the **bytes**, which do not change,
+so the overwritten-on-rescan document cannot drift on them. For artifacts in the
+post-September index, stage 04 reads them from ES in bulk — through the Cloudflare-Access
+door in [`09-extraction-runbook.md`](./09-extraction-runbook.md#Extraction-runbook) — instead of one
+psstorage blob fetch per artifact. Two caveats: `pefile.is_valid` and `is_suspicious` are
+in the mapping but **written by nothing** (do not use them), and pre-September coverage
+is ~37% and biased, so Estimand B still takes features from psstorage.
+
+Note: **One more exception, bounded and temporary.** While the replica is out of reach the pilot's
+base is an **API slice** of this index ([`12-api-slice-pilot.md`](./12-api-slice-pilot.md#The-API-slice-the-pilot-s-source-while-the-replica-is-out-of-reach),
+[`0013`](../decisions/0013-pilot-data-from-the-public-api.md)): it reads the `first_scan`
+sub-document, which is written once, and the `latest_scan` sub-document as of pull time,
+recorded as such. It never reads the index for a chosen label scan.
+
+Note: Also indexed and reachable the same way, relevant later: `known_good` (R9's catalogue),
+`cape_sandbox_v2` and `triage_sandbox_v0` (the sandbox signals in `06-signals.md`).
 
 ### Schema facts that are easy to get wrong
 
@@ -79,8 +79,6 @@ a different product.
 | **A 17-digit `number` does not survive float64.** pandas chooses float64 for an integer column with a NULL, and float64's 53-bit mantissa rounds anything above ~9×10¹⁵ | every nullable instance-number column is `Int64` (nullable integer), and the extractor refuses to assemble a base from anything else. Measured 2026-10-05: every label instance in the first chunked base was rounded to a number that exists nowhere, and 26 of 32 artifacts labelled as "no assertions" for a scan the SQL had required assertions on |
 | Rescan **inserts a new row**; assertions are INSERT-only with no UPDATE or DELETE path | history is genuinely append-only, which is what makes the as-of rule implementable |
 | The read replica is a **hot standby** (`pg_is_in_recovery() = true`) and refuses `CREATE TEMP TABLE` | measured 2026-10-01. Any key set — the confirmed-PE hashes, the base's instance numbers — must ride in as a **query parameter** (`= ANY(array)`, chunked), never a temp table. `01_extract.py` does this; a hand-written `psql` session cannot |
-
-
 
 **Postgres for the feature matrix.** It keeps one row per *scan*, with that scan's own
 assertions and analyzer output, so "what did we know at scan N" is a keyed read.
@@ -119,20 +117,20 @@ binaries too.
 Select by whether the PE parser succeeded. The rejection document is exactly
 `{"error": "unsupported file"}` and nothing else.
 
-> **Two corrections to the obvious test.** `sections` is **not** a valid positive: it is
-> initialised to `[]` early and only filled inside a broad `try/except` commented
-> *"malformed PE files are the norm"*, so a genuinely parsed PE can carry `sections: []`.
-> And `pe.get_imphash()` returns **`""`** for a PE with no import table — so the test is
-> **key presence**, never truthiness.
+Note: **Two corrections to the obvious test.** `sections` is **not** a valid positive: it is
+initialised to `[]` early and only filled inside a broad `try/except` commented
+*"malformed PE files are the norm"*, so a genuinely parsed PE can carry `sections: []`.
+And `pe.get_imphash()` returns **`""`** for a PE with no import table — so the test is
+**key presence**, never truthiness.
 
-> ⚠️ **The out-of-line trap, which silently biases the cohort.** `tool_metadata` is a
-> hybrid property with a size-based storage switch: documents at or above
-> `AI_METADATA_OUT_OF_LINE_SIZE` go to psstorage and leave `tool_metadata NULL`. That
-> threshold **defaults to 4000 but us-prod overrides it to 2000**, and a real parsed-PE
-> document (sections, imports, resources, certificate) is far larger — while the 32-byte
-> rejection document is *always* inline. So a query written as
-> `tool_metadata ? 'imphash'` returns a small subset **skewed toward rejections**. Out-of-line
-> storage is the signal that the parse *succeeded*, not a row to skip.
+Note: ⚠️ **The out-of-line trap, which silently biases the cohort.** `tool_metadata` is a
+hybrid property with a size-based storage switch: documents at or above
+`AI_METADATA_OUT_OF_LINE_SIZE` go to psstorage and leave `tool_metadata NULL`. That
+threshold **defaults to 4000 but us-prod overrides it to 2000**, and a real parsed-PE
+document (sections, imports, resources, certificate) is far larger — while the 32-byte
+rejection document is *always* inline. So a query written as
+`tool_metadata ? 'imphash'` returns a small subset **skewed toward rejections**. Out-of-line
+storage is the signal that the parse *succeeded*, not a row to skip.
 
 The JSON path is `artifactmetadata.tool_metadata -> 'imphash'` — **flat, not namespaced**.
 The `pefile.` prefix is added at ES-serialization time and does not exist in Postgres.
@@ -160,28 +158,28 @@ never scanned** — they have analyzer output and no assertions, and cannot be a
 Of the third that *are* scanned, **~99% are feed** (~360k/day) against **~3–8k/day of
 customer `default`** submissions. The §1 population is that last number.
 
-> **The counter went live on 2026-09-28.** It cannot see the §1 window (Sept 8 – Oct 1).
-> For that window the rescan rate is a Postgres question, full stop; from Sept 28 onward
-> it is a dashboard. Measured 2026-10-05 over its first six full days:
->
-> - **Rescans: ~360/day**, all `actor:user` — no `ai instance rescan` traffic at all.
-> - **~90% of them are `plan:other`**, arriving in **~500-per-day batches** (518, 500, 515
->   on the burst days). One actor's job, not organic interest.
-> - **Enterprise rescans: ~23/day, steady.** That is the organic floor.
-> - **Oct 4: 180,281 `default` submissions**, 20–200× a normal day — also `plan:other`.
->
-> Which puts a name on the selection §4 worries about: *natural rescans are overwhelmingly
-> whatever one unidentified-plan account chose to rescan.* Until that account is
-> identified, the training arm's labels are selected by its criteria, not by anything we
-> chose. Query shape, daily:
->
-> ```
-> sum:artifact_index.scan.submitted{env:prod,endpoint:rescan} by {actor,plan}.as_count().rollup(sum, 86400)
-> ```
->
-> Use the **timeseries** form with an explicit rollup. A scalar `sum` aggregator over this
-> rate-type metric returned 300 where the daily series summed to ~2,800 for the same window
-> — a normalization artifact, not data.
+Note: **The counter went live on 2026-09-28.** It cannot see the §1 window (Sept 8 – Oct 1).
+For that window the rescan rate is a Postgres question, full stop; from Sept 28 onward
+it is a dashboard. Measured 2026-10-05 over its first six full days:
+
+- **Rescans: ~360/day**, all `actor:user` — no `ai instance rescan` traffic at all.
+- **~90% of them are `plan:other`**, arriving in **~500-per-day batches** (518, 500, 515
+  on the burst days). One actor's job, not organic interest.
+- **Enterprise rescans: ~23/day, steady.** That is the organic floor.
+- **Oct 4: 180,281 `default` submissions**, 20–200× a normal day — also `plan:other`.
+
+Note: Which puts a name on the selection §4 worries about: *natural rescans are overwhelmingly
+whatever one unidentified-plan account chose to rescan.* Until that account is
+identified, the training arm's labels are selected by its criteria, not by anything we
+chose. Query shape, daily:
+
+```
+sum:artifact_index.scan.submitted{env:prod,endpoint:rescan} by {actor,plan}.as_count().rollup(sum, 86400)
+```
+
+Note: Use the **timeseries** form with an explicit rollup. A scalar `sum` aggregator over this
+rate-type metric returned 300 where the daily series summed to ~2,800 for the same window
+— a normalization artifact, not data.
 
 ## The cohort filters, and how each one bites
 
@@ -195,16 +193,16 @@ customer `default`** submissions. The §1 population is that last number.
 
 `weak_ref` looks like a bulk marker and is not — it is written nowhere. Do not use it.
 
-> ⚠️ **The `actions` filter may be the largest single reducer of the cohort, and nobody
-> has sized it.** Measured on stage 2026-09-29: of rows with `scan_config = 'default'` —
-> ordinary customer submissions — **87% (433/497) carried `_default: false`**, i.e. they
-> were stored and never scanned. A stored-but-unscanned artifact has no assertions, so it
-> cannot be a feature row at all.
->
-> If that ratio holds on prod, the §1 population is roughly an order of magnitude smaller
-> than a raw row count suggests, and the 10,000-file target needs checking against it
-> before anything is drawn. Stage traffic is small and partly synthetic, so this is a
-> **warning to measure**, not a number to plan around.
+Note: ⚠️ **The `actions` filter may be the largest single reducer of the cohort, and nobody
+has sized it.** Measured on stage 2026-09-29: of rows with `scan_config = 'default'` —
+ordinary customer submissions — **87% (433/497) carried `_default: false`**, i.e. they
+were stored and never scanned. A stored-but-unscanned artifact has no assertions, so it
+cannot be a feature row at all.
+
+Note: If that ratio holds on prod, the §1 population is roughly an order of magnitude smaller
+than a raw row count suggests, and the 10,000-file target needs checking against it
+before anything is drawn. Stage traffic is small and partly synthetic, so this is a
+**warning to measure**, not a number to plan around.
 
 ## Columns the draw must record
 
@@ -230,10 +228,11 @@ from the future, the model learns a clue that exists only because the answer alr
 happened. It will score brilliantly in testing and fail in production, and nothing in
 the metrics will say so.
 
-Enforcement: every field carries an "as of" timestamp and `features.py` refuses anything
+Enforcement\: every field carries an "as of" timestamp and `features.py` refuses anything
 stamped later than the scoring moment. `tests/test_asof.py` is the guard.
 
 Known offenders that must never become features:
+
 - `polyunite` output — regenerated and overwritten in place, folding in families that
   arrived weeks later from sandbox runs and tags;
 - rolled-up `detections` counts, `tags`, `families` — same problem;
@@ -253,7 +252,8 @@ engine assertions. A file nobody detected never gets a family, so it never gets
 detonated. **"Has sandbox data" is therefore downstream of the AV verdicts**, which are
 both the features and the label source, and benign-side coverage is near zero.
 
-Rules:
+Rules\:
+
 - encode presence as three states — `not_submitted` / `failed` / `succeeded` — never as a blank;
 - prefer behavioural facts ("contacted a C2") over vendor aggregate scores, which are
   themselves signature-derived and reintroduce the circularity one layer down;
