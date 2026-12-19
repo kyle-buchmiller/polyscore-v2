@@ -43,7 +43,8 @@ types and will not silently turn a hash into a number.
 | `03_label.py` | run cohort + the base's assertions | `data/runs/<run_id>/labels.parquet`, `labels.report.txt` | pandas |
 | `03b_gold_draw.py` | run cohort + labels; with `--continues`, the earlier run's and its gold draw | `data/gold/<run_id>/draw.parquet` (+ manifest), `review.csv`, `hashes.txt`; with `--continues`, `new_hashes.txt` | pandas |
 | `03c_gold_import.py` | the adjudicator's verdict table + the gold draw's sheet | `data/gold/<run_id>/verdicts.parquet` (+ manifest) | pandas |
-| `04_features.py` | run cohort + assertions (+ optional static block) | `data/runs/<run_id>/features.parquet` (manifest carries the column groups) | pandas, numpy |
+| `03d_static_block.py` | run cohort, the pool's day files, the local signature read's records | `data/runs/<run_id>/static_block.parquet` (manifest carries the column vocabulary) | pandas, numpy, the `zstd` CLI |
+| `04_features.py` | run cohort + assertions (+ 03d's static block) | `data/runs/<run_id>/features.parquet` (manifest carries the column groups) | pandas, numpy |
 | `05_split.py` | features + labels | `data/runs/<run_id>/splits/{train,validate,test}.parquet` (+ `*_random.parquet`), `splits.manifest.json` | pandas |
 | `06_baselines.py` | splits (not test) | `data/runs/<run_id>/reports/baselines.txt` (+ `.json`) | scikit-learn |
 | `07_train.py` | train + validate (+ random) | `data/runs/<run_id>/models/{a,b,c,b_random,b_verdicts}.joblib`, `models.manifest.json` | scikit-learn, lightgbm |
@@ -300,12 +301,28 @@ off (`--signed-off`). A group names a program: `A (first form)` and `A (second f
 program `A`, and a row whose group begins with `single` stands alone. The table stays under `data/`, as
 every list of sample hashes does. The checks are `src/polyscore_v2/gold.py`.
 
+**03d · static block.** Build one row per cohort file of signature and static-metadata
+columns for stage 04 ([`0021`](../decisions/0021-signature-and-static-metadata-are-model-inputs.md)). It reads the pool's day files, which carry the analyzers'
+stored metadata, and the local signature read's records, which hold the Authenticode
+parse of every file with verification flags that ignore the day of the read. The `sg_*`
+columns state the signature **as of the scoring moment**: valid means it matches the file
+and was either timestamped or inside its leaf certificate's window at that moment, so a
+certificate that lapsed later tells the model nothing it could not have known. The chain
+columns say whether the embedded links verify; nothing anchors a chain to a root store.
+The `st_*` columns are size and layout, section entropy and shape, file-type description
+tokens, header traits, import counts and capability groups, imported libraries, version
+information with vendor-claim cross-checks, and debug traces. One-column-per-item
+vocabularies are fit on the run's rows without labels and written to the manifest;
+`--vocabulary` reuses another run's so two runs share columns. A row with no signature
+read or no analyzer metadata keeps nulls, never zeros. No signer or vendor name is a
+column. Output: `static_block.parquet` with `sha256`, `pe_as_of` (the row's scoring
+moment) and the columns as float32. The checks are `src/polyscore_v2/static_block.py`.
+
 **04 · features.** Build the ~120 numeric columns from [`02-data.md`](./02-data.md#Data).
 The engine-verdict columns pivot from the base's assertions Parquet, a piece at a time
-(`features.build_matrix_in_pieces`, [Shape](./04-pipeline.md#Shape)). The PE static block
-comes **from OpenSearch in bulk** for artifacts in the post-September index — it is
-time-invariant and fully indexed there, which removes the per-artifact psstorage fetch
-for A entirely — and from psstorage only for pre-September artifacts (Estimand B).
+(`features.build_matrix_in_pieces`, [Shape](./04-pipeline.md#Shape)). The signature
+and static-metadata block is stage 03d's `static_block.parquet`, given as
+`--static-block` and joined by `sha256`; its columns form their own column group.
 **The as-of rule is enforced here**, mechanically — every field carries a timestamp and
 the builder refuses anything stamped later than the scoring moment.
 

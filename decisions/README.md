@@ -47,3 +47,4 @@ than one that records being right.
 | [0017](./0017-memory-images-are-not-training-material.md) | Memory images are not training material; on-disk variants of one program stay | Accepted |
 | [0018](./0018-memory-images-are-told-from-the-bytes.md) | Memory images are told from the file's bytes, with a presumption, a reviewed list and a third slice (amends 0017) | Proposed |
 | [0020](./0020-unwanted-counts-as-malicious.md) | Unwanted software counts as malicious in the training target (amends estimand §3) | Accepted |
+| [0021](./0021-signature-and-static-metadata-are-model-inputs.md) | Signature and static metadata are model inputs, stated as of the scoring moment | Accepted |
