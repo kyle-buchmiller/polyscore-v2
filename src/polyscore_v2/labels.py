@@ -49,14 +49,21 @@ class Label(StrEnum):
     UNDECIDABLE = "undecidable"
 
 
-#: Trained on. Everything else is excluded from both classes and reported as a rate.
-POSITIVE = {Label.MALICIOUS}
+#: Trained on. Unwanted software counts as malicious (decisions/0020). Everything else
+#: is excluded from both classes and reported as a rate.
+POSITIVE = {Label.MALICIOUS, Label.UNWANTED}
 NEGATIVE = {Label.BENIGN}
 
-#: Excluded from training, reported as rates. Never silently folded into either class:
-#: how large these are decides whether the exclusion is a footnote or the dominant fact
+#: Excluded from training, reported as a rate. Never silently folded into either class:
+#: how large this is decides whether the exclusion is a footnote or the dominant fact
 #: about what the score means.
-RATE_REPORTED = {Label.UNWANTED, Label.UNDECIDABLE}
+RATE_REPORTED = {Label.UNDECIDABLE}
+
+
+def is_positive(label: pd.Series) -> pd.Series:
+    """The training target: True where the label belongs to the positive class."""
+    return label.isin([str(x) for x in POSITIVE])
+
 
 #: The finer taxonomy this collapsed from, kept so the fold is reversible rather than
 #: forgotten. Re-expanding is a new estimand version, not a code change.

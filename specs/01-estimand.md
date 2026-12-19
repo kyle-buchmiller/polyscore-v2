@@ -120,8 +120,9 @@ An artifact is **malicious** if, run as intended in a typical environment, it do
 things a fully-informed owner of that machine would not agree to, for someone else's
 benefit — assessed as of a stated date.
 
-Four labels, not two: `malicious`, `benign`, `unwanted`, `undecidable`. Train on the
-first two; report the other two as rates.
+Four labels, not two: `malicious`, `benign`, `unwanted`, `undecidable`. The positive
+class is `malicious` and `unwanted` together, the negative class is `benign`
+([`0020`](../decisions/0020-unwanted-counts-as-malicious.md)), and `undecidable` is reported as a rate.
 
 *Why four and not seven.* A finer taxonomy was specified first — separating attested
 `known_good` from adjudicated `benign`, `dual_use` from `unwanted`, and carving out
@@ -133,11 +134,12 @@ every count look more precise than it is. Nothing was discarded — the attestat
 to the **grade**, `dual_use` to a **reason field**, and `excluded` to the **cohort
 filter**, where it belonged.
 
-*Why the two rate-only labels are not folded into the binary.* Because the size of that
-decision is unknown until it is measured. If `unwanted` is 1% of traffic, folding it
-either way is a footnote; at 25% it is the single biggest determinant of what the score
-means. Excluding them from training does **not** exclude them from production — the model
-scores them anyway, having never seen one — so the rate is how that blind spot is sized.
+*Why `unwanted` is folded into the positive class and `undecidable` is not.* The fold
+waited until its size was measured: `unwanted` is about 1% of the first pool run, and
+against hand verdicts no scorer tells `malicious` from `unwanted`. A score consumer who
+blocks on the number wants both caught ([`0020`](../decisions/0020-unwanted-counts-as-malicious.md)). `undecidable` stays out of both classes.
+Excluding it from training does **not** exclude it from production — the model scores
+those files anyway, having never seen one — so the rate is how that blind spot is sized.
 Re-expanding the taxonomy is a new estimand version, not a code change.
 
 ### The pilot's answer column reads movement
@@ -597,6 +599,7 @@ matrix whole.
 | 6 (2026-11-03) | §9 band edges halved, consensus malicious at `m ≥ 0.5`; answering floor provisionally 10 — [`0012`](../decisions/0012-band-edges-halved.md) |
 | 7 (2026-11-10) | §3 the answer column reads movement, not the level at the horizon; §6 AUC per band at T; §8 the gate per band, with the coverage hold-out — [`0016`](../decisions/0016-convergence-label-and-within-band-gate.md) |
 | 8 (2026-11-18) | §10 memory images are out of the training population; on-disk variants of one program stay — [`0017`](../decisions/0017-memory-images-are-not-training-material.md) |
+| 10 (2026-12-18) | §3 `unwanted` counts as malicious in the training target; `undecidable` stays rate-only — [`0020`](../decisions/0020-unwanted-counts-as-malicious.md) |
 
 **No results have been produced under any version**, so no version bump here has
 invalidated anything. That stops being true the moment stage 09 runs once.

@@ -30,7 +30,7 @@ import pandas as pd
 
 from polyscore_v2.config import settings
 from polyscore_v2.io import read_snapshot
-from polyscore_v2.labels import Label, band_at_t
+from polyscore_v2.labels import band_at_t, is_positive
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.runs import load_run, read_manifest
 from polyscore_v2.splits import (FOLDS, grouping_key, horizon_gap, prevalence, random_split,
@@ -57,7 +57,7 @@ def main() -> None:
         raise SystemExit(f"{len(df)} rows after joining labels to {len(features)} feature rows")
     excluded = df[~df["trainable"]]
     df = df[df["trainable"]].copy()
-    df["y"] = (df["label"] == str(Label.MALICIOUS)).astype("int8")
+    df["y"] = is_positive(df["label"]).astype("int8")
     # 03's band and 04's m come from the same T assertions; a disagreement means the two
     # stages read different bases, which no later stage could see.
     disagree = int((df["band_t"] != df["m"].map(band_at_t)).sum())

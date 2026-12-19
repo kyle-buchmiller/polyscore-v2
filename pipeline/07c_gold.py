@@ -51,7 +51,7 @@ from polyscore_v2.gold import (
     shares,
 )
 from polyscore_v2.io import read_snapshot
-from polyscore_v2.labels import Label
+from polyscore_v2.labels import Label, is_positive
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.metrics import auc, fmt
 from polyscore_v2.modelling import REFIT, oof_scores
@@ -138,7 +138,7 @@ def main() -> None:
     test_path = run.dir / "splits" / "test.parquet"
     if test_path.exists():
         df = df[~df["sha256"].isin(set(pd.read_parquet(test_path, columns=["sha256"])["sha256"]))]
-    df["y"] = (df["label"] == MAL).astype("int8")
+    df["y"] = is_positive(df["label"]).astype("int8")
     df["group"] = df["sha256"].map(program_of)
     df = df.reset_index(drop=True)
     at = pd.Series(np.arange(len(df)), index=df["sha256"]).reindex(gold["sha256"])

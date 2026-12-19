@@ -62,11 +62,11 @@ what was folded, and why nothing was lost, is recorded below and in
 |---|---|---|
 | `malicious` | meets the consent test in estimand §3 | **positive class** |
 | `benign` | not harmful — whether positively attested or adjudicated | **negative class** |
-| `unwanted` | PUP, adware, bundleware, disclosed miners, and legitimate tools frequently abused | rate only |
+| `unwanted` | PUP, adware, bundleware, disclosed miners, and legitimate tools frequently abused | **positive class**, with `malicious` ([`0020`](../decisions/0020-unwanted-counts-as-malicious.md)) |
 | `undecidable` | evidence genuinely conflicts, or dual review disagreed | rate only |
 
-Train on `malicious` vs `benign`. Exclude `unwanted` and `undecidable` from both classes
-and **report their rates** — the `undecidable` rate in particular is a finding, not a
+Train on `malicious` and `unwanted` together vs `benign` ([`0020`](../decisions/0020-unwanted-counts-as-malicious.md)). Exclude `undecidable` from both classes
+and **report their rates**, `unwanted` as a share of the positive class — the `undecidable` rate in particular is a finding, not a
 nuisance: it measures how much of the problem is intrinsically ambiguous and therefore
 caps how good any model can get.
 
@@ -79,7 +79,7 @@ better or removed something that was never a label:
 | Was | Now | What happened to the distinction |
 |---|---|---|
 | `known_good` | `benign` | **Moved to the grade.** Positively-attested negatives (NSRL, valid signature from a known publisher, distro package) are grade 2; adjudicated-benign is grade 3; engine-derived benign is grade 1. The grade already carried "how good is this evidence," so a second label was duplicating it — and duplicated state drifts. |
-| `dual_use` | `unwanted` | **Moved to a reason field.** Both were excluded from training and reported as a rate, so the fold changes no behaviour. It does blur the rate, so stage 03 records a reason per row and the rate is reported decomposed. |
+| `dual_use` | `unwanted` | **Moved to a reason field.** Both are trained as malicious ([`0020`](../decisions/0020-unwanted-counts-as-malicious.md)), so the fold changes no behaviour. It does blur the rate, so stage 03 records a reason per row and the rate is reported decomposed. |
 | `excluded` | *not a label* | **Moved to the cohort filter.** EICAR, test files and non-scannable artifacts were never candidates; stage 01 drops them and reports the count. Labelling them pretended they were in the running. |
 
 `Label` in [`labels.py`](../src/polyscore_v2/labels.py) has exactly these four, and

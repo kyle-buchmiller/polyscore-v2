@@ -38,7 +38,7 @@ import pandas as pd
 
 from polyscore_v2.config import settings
 from polyscore_v2.io import read_snapshot
-from polyscore_v2.labels import BANDS_AT_T, GATED_BANDS, Label
+from polyscore_v2.labels import BANDS_AT_T, GATED_BANDS, is_positive
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.metrics import auc, fmt
 from polyscore_v2.modelling import REFIT, oof_scores
@@ -94,7 +94,7 @@ def main() -> None:
         in_test = df["sha256"].isin(set(pd.read_parquet(test_path, columns=["sha256"])["sha256"]))
         n_test = int(in_test.sum())
         df = df[~in_test]
-    df["y"] = (df["label"] == str(Label.MALICIOUS)).astype("int8")
+    df["y"] = is_positive(df["label"]).astype("int8")
     df["group"] = grouping_key(df)
     df = df.reset_index(drop=True)
     y = df["y"].to_numpy()

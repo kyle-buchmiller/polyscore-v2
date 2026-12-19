@@ -20,6 +20,7 @@ from polyscore_v2.labels import (
     assert_calibration_eligible,
     assert_pilot_labels,
     decompose_change,
+    is_positive,
 )
 
 
@@ -48,9 +49,9 @@ def test_the_pilot_has_exactly_four_labels():
     estimand version rather than a code change.
     """
     assert {str(v) for v in Label} == {"malicious", "benign", "unwanted", "undecidable"}
-    assert POSITIVE == {Label.MALICIOUS}
+    assert POSITIVE == {Label.MALICIOUS, Label.UNWANTED}
     assert NEGATIVE == {Label.BENIGN}
-    assert RATE_REPORTED == {Label.UNWANTED, Label.UNDECIDABLE}
+    assert RATE_REPORTED == {Label.UNDECIDABLE}
 
 
 def test_the_four_pilot_labels_are_accepted():
@@ -104,3 +105,8 @@ def test_turnover_rate_is_share_of_the_union():
     d = decompose_change({"0xaa": True}, {"0xaa": True, "0xbb": False, "0xcc": False})
     assert d.both == 1 and d.joined == 2
     assert d.turnover_rate == pytest.approx(2 / 3)
+
+
+def test_the_target_counts_unwanted_as_malicious():
+    label = pd.Series(["malicious", "unwanted", "benign", "undecidable"])
+    assert is_positive(label).tolist() == [True, True, False, False]

@@ -44,6 +44,7 @@ from polyscore_v2.labels import (
     RATE_REPORTED,
     Label,
     assert_pilot_labels,
+    is_positive,
     label_rows,
 )
 from polyscore_v2.logging_setup import configure
@@ -102,7 +103,7 @@ def main() -> None:
         raise SystemExit(f"{len(labels)} labels for {len(run.cohort)} cohort rows")
 
     w = 1.0 / labels["pi"]
-    pos = labels["label"] == str(Label.MALICIOUS)
+    pos = is_positive(labels["label"])
     train = labels[labels["trainable"]]
     d = labels["delta_m"]
     report = "\n".join([
@@ -118,7 +119,8 @@ def main() -> None:
         f"p50 {d[labels['trainable']].median():+.3f}  p90 {d[labels['trainable']].quantile(0.9):+.3f};  "
         f"grew {int((d >= LABEL_GROWTH).sum())}, fell {int((d <= -LABEL_GROWTH).sum())}, "
         f"crossed 0.5 {int(((labels['m_t'] < 0.5) & (labels['m'] >= 0.5)).sum())}",
-        f"trainable: {len(train)} of {len(labels)}  (malicious {int(pos.sum())}, benign "
+        f"trainable: {len(train)} of {len(labels)}  (positive {int(pos.sum())}, of which unwanted "
+        f"{int((labels['label'] == str(Label.UNWANTED)).sum())}; benign "
         f"{int((labels['label'] == str(Label.BENIGN)).sum())}, of which provisional "
         f"{int(labels['provisional'].sum())})",
         f"prevalence among trainable: raw {pos[labels['trainable']].mean():.3f}   "
