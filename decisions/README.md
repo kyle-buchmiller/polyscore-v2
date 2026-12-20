@@ -49,3 +49,4 @@ than one that records being right.
 | [0019](./0019-the-split-is-by-date-alone.md) | The split is by date alone, and the test fold is read twice (amends estimand §5) | Accepted |
 | [0020](./0020-unwanted-counts-as-malicious.md) | Unwanted software counts as malicious in the training target (amends estimand §3) | Accepted |
 | [0021](./0021-signature-and-static-metadata-are-model-inputs.md) | Signature and static metadata are model inputs, stated as of the scoring moment | Accepted |
+| [0022](./0022-resource-columns-join-the-static-block.md) | Resource columns join the static block as an optional group | Accepted |

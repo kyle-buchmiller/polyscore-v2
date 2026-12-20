@@ -43,7 +43,7 @@ types and will not silently turn a hash into a number.
 | `03_label.py` | run cohort + the base's assertions | `data/runs/<run_id>/labels.parquet`, `labels.report.txt` | pandas |
 | `03b_gold_draw.py` | run cohort + labels; with `--continues`, the earlier run's and its gold draw | `data/gold/<run_id>/draw.parquet` (+ manifest), `review.csv`, `hashes.txt`; with `--continues`, `new_hashes.txt` | pandas |
 | `03c_gold_import.py` | the adjudicator's verdict table + the gold draw's sheet | `data/gold/<run_id>/verdicts.parquet` (+ manifest) | pandas |
-| `03d_static_block.py` | run cohort, the pool's day files, the local signature read's records | `data/runs/<run_id>/static_block.parquet` (manifest carries the column vocabulary) | pandas, numpy, the `zstd` CLI |
+| `03d_static_block.py` | run cohort, the pool's day files, the local signature read's records, optionally the resources pull's day files | `data/runs/<run_id>/static_block.parquet` (manifest carries the column vocabulary) | pandas, numpy, the `zstd` CLI |
 | `04_features.py` | run cohort + assertions (+ 03d's static block) | `data/runs/<run_id>/features.parquet` (manifest carries the column groups) | pandas, numpy |
 | `05_split.py` | features + labels | `data/runs/<run_id>/splits/{train,validate,test}.parquet` (+ `*_random.parquet`), `splits.manifest.json` | pandas |
 | `06_baselines.py` | splits (not test) | `data/runs/<run_id>/reports/baselines.txt` (+ `.json`) | scikit-learn |
@@ -311,7 +311,13 @@ certificate that lapsed later tells the model nothing it could not have known. T
 columns say whether the embedded links verify; nothing anchors a chain to a root store.
 The `st_*` columns are size and layout, section entropy and shape, file-type description
 tokens, header traits, import counts and capability groups, imported libraries, version
-information with vendor-claim cross-checks, and debug traces. One-column-per-item
+information with vendor-claim cross-checks, and debug traces. With `--pool-resources` the
+block also carries the `rs_*` columns ([`0022`](../decisions/0022-resource-columns-join-the-static-block.md)), read from a pull of the pefile analyzer's
+resource table: how many resources a file holds and how much of the file they are, the
+densest of them, programs and archives stored as resources, icons, version and manifest
+entries, raw-data resources, and the main language. The index keeps no empty table, so a
+file the pull holds with no table has no resources and reads zero, provided its section
+list shows the analyzer parsed it; any other row without a table is null. One-column-per-item
 vocabularies are fit on the run's rows without labels and written to the manifest;
 `--vocabulary` reuses another run's so two runs share columns. A row with no signature
 read or no analyzer metadata keeps nulls, never zeros. No signer or vendor name is a

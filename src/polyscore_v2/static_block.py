@@ -1,10 +1,11 @@
-"""Static block: signature and static-metadata columns for stage 04, as of each file's first scan.
+"""Static block: signature, static-metadata and resource columns for stage 04, as of each file's first scan.
 
-Facts come from two sources that hold only what a file's bytes say: the pool rows' analyzer
-metadata and the local signature read's records. Columns are derived against each row's scoring
-moment, so nothing here moves with the day an analyzer ran.
+Facts come from sources that hold only what a file's bytes say: the pool rows' analyzer
+metadata, the local signature read's records and, when given, the pulled resource tables.
+Columns are derived against each row's scoring moment, so nothing here moves with the day an
+analyzer ran.
 
-Contract: specs/04-pipeline.md (03d · static block), decisions/0021.
+Contract: specs/04-pipeline.md (03d · static block), decisions/0021, decisions/0022.
 """
 
 from __future__ import annotations
@@ -43,6 +44,12 @@ _CAPABILITY = {name: re.compile(pattern) for name, pattern in CAPABILITIES.items
 BIG_VENDORS = ("microsoft", "google", "adobe", "apple", "mozilla", "oracle", "intel", "nvidia", "vmware",
                "cisco", "hewlett", "dell", "lenovo", "samsung", "amazon", "valve", "tencent", "symantec",
                "mcafee", "avast", "eset")
+#: Content types that make a resource a program in its own right.
+EXECUTABLE_TYPES = frozenset({"application/x-dosexec", "application/vnd.microsoft.portable-executable",
+                              "application/x-msdownload", "application/x-msdos-program"})
+ARCHIVE_WORDS = ("zip", "7z", "rar", "cab", "gzip", "bzip", "xz", "tar", "lzma", "compress")
+#: Bytes from which a dense resource counts as packed content, and from which its entropy is read.
+BIG_RESOURCE, MEASURED_RESOURCE = 4096, 1024
 
 RECORD_FIELDS = (
     "sha256", "size", "has_block", "n_sig", "skip_flags", "counter_signed", "self_signed",
@@ -56,7 +63,12 @@ METADATA_FIELDS = (
     "company", "compile",
     "has_debug", "has_export", "has_import", "is_dll", "is_driver", "is_exe", "n_pdb", "pdb_user", "rich",
     "n_sections", "ent_max", "ent_mean", "ent_min", "ent_big", "share_high", "n_high", "n_empty_raw", "n_odd",
-    "sum_raw", "checksum_ok", "n_warnings", "magic", "has_nx", "is_pie", "vsize")
+    "sum_raw", "checksum_ok", "n_warnings", "magic", "has_nx", "is_pie", "vsize", "has_rsrc")
+RESOURCE_FIELDS = (
+    "sha256", "res_n", "res_total", "res_biggest", "res_ent_max", "res_ent_mean", "res_n_high",
+    "res_high_bytes", "res_n_exec", "res_exec_bytes", "res_n_types", "res_n_custom", "res_n_icon",
+    "res_has_version", "res_has_manifest", "res_n_rcdata", "res_rcdata_bytes", "res_n_langs",
+    "res_language", "res_neutral_only", "res_n_archive")
 #: (prefix, facts column, separator, most columns, least share of rows) of each one-column-per-item group.
 VOCABULARIES = (
     ("st_magic_", "magic", ",", 40, 0.002),
@@ -64,6 +76,7 @@ VOCABULARIES = (
     ("st_hdr_subsystem_", "subsystem", "\x00", 5, 0.002),
     ("st_ver_language_", "language", "\x00", 8, 0.005),
 )
+RESOURCE_VOCABULARIES = (("rs_lang_", "res_language", "\x00", 8, 0.002),)
 
 
 def _number(value) -> int:
@@ -132,7 +145,7 @@ def metadata_facts(row: dict) -> tuple:
     """One pool row as a row of METADATA_FIELDS: header, section, version-info and debug facts."""
     metadata = row.get("metadata") or {}
     exif, pe, lief = metadata.get("exiftool") or {}, metadata.get("pefile") or {}, metadata.get("lief") or {}
-    entropies, raws, odd, empty = [], [], 0, 0
+    entropies, raws, odd, empty, rsrc = [], [], 0, 0, False
     for section in pe.get("sections") or []:
         raw = _number(section.get("raw_size"))
         name = str(section.get("name") or "").strip("\x00 ").lower()
@@ -140,6 +153,7 @@ def metadata_facts(row: dict) -> tuple:
             entropies.append(float(section["entropy"]))
             raws.append(raw)
         odd += name not in STANDARD_SECTIONS
+        rsrc |= name == ".rsrc"
         empty += raw == 0 and _number(section.get("virtual_size")) > 0
     total = sum(raws)
     weighted = sum(e * w for e, w in zip(entropies, raws, strict=True))
@@ -163,14 +177,70 @@ def metadata_facts(row: dict) -> tuple:
         min(entropies) if entropies else None, entropies[raws.index(max(raws))] if entropies else None,
         high / total if total else None, sum(e > HIGH_ENTROPY for e in entropies) if entropies else None,
         empty, odd, total, pe.get("verify_checksum"), len(pe.get("warnings") or []), magic or None,
-        lief.get("has_nx"), lief.get("is_pie"), lief.get("virtual_size"))
+        lief.get("has_nx"), lief.get("is_pie"), lief.get("virtual_size"),
+        rsrc if "sections" in pe else None)
 
 
-def facts_frame(records: Iterable[tuple], metadata: Iterable[tuple]) -> pd.DataFrame:
-    """One row per file from the two fact streams; a file missing from one keeps nulls there."""
+def _real(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def resource_facts(row: dict) -> tuple:
+    """One pulled row as a row of RESOURCE_FIELDS: what the pefile analyzer's resource table holds.
+
+    The index keeps no empty table, so a row without one is a file with no resource data: its
+    counts are zero and its entropies and language are null.
+    """
+    pe = (row.get("metadata") or {}).get("pefile") or {}
+    entries = [entry for entry in pe.get("resources") or [] if isinstance(entry, dict)]
+    total = biggest = high_bytes = exec_bytes = rcdata_bytes = weight = weighted = 0.0
+    n_high = n_exec = n_archive = 0
+    ent_max = None
+    types, languages = Counter(), Counter()
+    for entry in entries:
+        size = float(max(_number(entry.get("size")), 0))
+        entropy = _real(entry.get("entropy"))
+        kind = str(entry.get("type"))
+        mime, described = str(entry.get("mimetype") or ""), str(entry.get("extended_mimetype") or "")
+        total += size
+        biggest = max(biggest, size)
+        if entropy is not None:
+            weighted += entropy * size
+            weight += size
+            if size >= MEASURED_RESOURCE and (ent_max is None or entropy > ent_max):
+                ent_max = entropy
+            if entropy > HIGH_ENTROPY and size >= BIG_RESOURCE:
+                n_high += 1
+                high_bytes += size
+        if mime in EXECUTABLE_TYPES or described.startswith("PE32") or "MS-DOS executable" in described:
+            n_exec += 1
+            exec_bytes += size
+        n_archive += any(word in mime for word in ARCHIVE_WORDS)
+        rcdata_bytes += size * (kind == "RT_RCDATA")
+        types[kind] += 1
+        languages[str(entry.get("language") or "")] += 1
+    named = [(n, name) for name, n in languages.items() if name and name != "LANG_NEUTRAL"]
+    language = (max(named)[1] if named else "LANG_NEUTRAL") if entries else None
+    return (
+        row["sha256"], len(entries), total, biggest, ent_max, weighted / weight if weight else None,
+        n_high, high_bytes, n_exec, exec_bytes, len(types), sum(not t.startswith("RT_") for t in types),
+        types["RT_ICON"], int("RT_VERSION" in types), int("RT_MANIFEST" in types), types["RT_RCDATA"],
+        rcdata_bytes, len(languages), language, int(bool(entries) and not named), n_archive)
+
+
+def facts_frame(records: Iterable[tuple], metadata: Iterable[tuple],
+                resources: Iterable[tuple] | None = None) -> pd.DataFrame:
+    """One row per file from the fact streams; a file missing from one keeps nulls there."""
     a = pd.DataFrame(list(records), columns=list(RECORD_FIELDS)).drop_duplicates("sha256", keep="last")
     b = pd.DataFrame(list(metadata), columns=list(METADATA_FIELDS)).drop_duplicates("sha256", keep="last")
-    return a.merge(b, on="sha256", how="outer")
+    facts = a.merge(b, on="sha256", how="outer")
+    if resources is None:
+        return facts
+    c = pd.DataFrame(list(resources), columns=list(RESOURCE_FIELDS)).drop_duplicates("sha256", keep="last")
+    return facts.merge(c, on="sha256", how="outer")
 
 
 def _f32(series: pd.Series) -> pd.Series:
@@ -240,10 +310,24 @@ def _cleaner(prefix: str) -> Callable[[str], str]:
 def fit_vocabulary(facts: pd.DataFrame) -> dict[str, list[str]]:
     """The items that get a column in each one-column-per-item group, most common first."""
     vocabulary = {}
-    for prefix, column, separator, top, floor in VOCABULARIES:
+    for prefix, column, separator, top, floor in VOCABULARIES + RESOURCE_VOCABULARIES:
+        if column not in facts.columns:
+            continue
         counts = Counter(t for items in _items(facts[column], separator, _cleaner(prefix)) for t in items)
         vocabulary[prefix] = [t for t, n in counts.most_common(top) if n >= floor * len(facts)]
     return vocabulary
+
+
+def _one_hot(facts: pd.DataFrame, groups: tuple, vocabulary: dict[str, list[str]]) -> list[pd.DataFrame]:
+    """One column per vocabulary item of each group, null where the group's fact is."""
+    parts = []
+    for prefix, column, separator, _top, _floor in groups:
+        items = _items(facts[column], separator, _cleaner(prefix))
+        hot = pd.DataFrame({f"{prefix}{i:02d}": items.map(lambda s, t=t: t in s).astype("float32")
+                            for i, t in enumerate(vocabulary.get(prefix, []))}, index=facts.index)
+        hot.loc[facts[column].isna().to_numpy(), :] = np.nan
+        parts.append(hot)
+    return parts
 
 
 def static_columns(facts: pd.DataFrame, moment: pd.Series, verified: pd.Series,
@@ -312,14 +396,42 @@ def static_columns(facts: pd.DataFrame, moment: pd.Series, verified: pd.Series,
     absent = rich.value_counts().index[0] if len(rich) else ""
     has_rich = (rich != "") & (rich != absent)
     out["st_dbg_has_rich_header"] = has_rich.astype("float32").where(facts["rich"].notna())
-    parts = [out.astype("float32")]
-    for prefix, column, separator, _top, _floor in VOCABULARIES:
-        items = _items(facts[column], separator, _cleaner(prefix))
-        hot = pd.DataFrame({f"{prefix}{i:02d}": items.map(lambda s, t=t: t in s).astype("float32")
-                            for i, t in enumerate(vocabulary.get(prefix, []))}, index=facts.index)
-        hot.loc[facts[column].isna().to_numpy(), :] = np.nan
-        parts.append(hot)
-    return pd.concat(parts, axis=1)
+    return pd.concat([out.astype("float32"), *_one_hot(facts, VOCABULARIES, vocabulary)], axis=1)
+
+
+def resource_columns(facts: pd.DataFrame, vocabulary: dict[str, list[str]]) -> pd.DataFrame:
+    """The `rs_` columns: how much the resource table holds and what kind of content.
+
+    A file the pull has with no table has no resources and reads zero, as long as its section
+    list shows the analyzer parsed it. Every other row without a table is null.
+    """
+    count = _f32(facts["res_n"])
+    table = count.fillna(0) > 0
+    known = (count.notna() & (table | facts["n_sections"].notna())).to_numpy()
+    size = pd.to_numeric(facts["size"], errors="coerce").astype("float64").clip(lower=1)
+
+    def amount(column: str) -> pd.Series:
+        return pd.to_numeric(facts[column], errors="coerce").astype("float64").fillna(0)
+
+    out = pd.DataFrame(index=facts.index)
+    out["rs_has"] = table
+    out["rs_empty_section"] = ~table & _yes(facts["has_rsrc"])
+    out["rs_n_log"] = np.log1p(amount("res_n"))
+    out["rs_total_log"] = np.log10(amount("res_total") + 1)
+    for name, column in (("rs_share", "res_total"), ("rs_biggest_share", "res_biggest"),
+                         ("rs_high_share", "res_high_bytes"), ("rs_exec_share", "res_exec_bytes"),
+                         ("rs_rcdata_share", "res_rcdata_bytes")):
+        out[name] = (amount(column) / size).clip(upper=1.5)
+    for name in ("n_high", "n_exec", "n_types", "n_custom", "n_icon", "has_version", "has_manifest",
+                 "n_rcdata", "n_langs", "neutral_only", "n_archive"):
+        out[f"rs_{name}"] = amount(f"res_{name}")
+    out = out.astype("float32")
+    out["rs_ent_max"] = _f32(facts["res_ent_max"])
+    out["rs_ent_mean"] = _f32(facts["res_ent_mean"])
+    languages = _one_hot(facts, RESOURCE_VOCABULARIES, vocabulary)[0].fillna(0)
+    out = pd.concat([out, languages], axis=1)
+    out.loc[~known, :] = np.nan
+    return out.astype("float32")
 
 
 def build(cohort: pd.DataFrame, facts: pd.DataFrame,
@@ -327,14 +439,17 @@ def build(cohort: pd.DataFrame, facts: pd.DataFrame,
     """The static block for `cohort` (sha256, scoring_moment), in the cohort's row order.
 
     `pe_as_of` is each row's scoring moment: the facts are fixed by the bytes, and every
-    date-dependent column is computed against that moment. Returns the block and the
-    vocabulary used, which a later run passes back to get the same columns.
+    date-dependent column is computed against that moment. The `rs_` columns are added when
+    the facts carry the resource stream. Returns the block and the vocabulary used, which a
+    later run passes back to get the same columns.
     """
     rows = cohort[["sha256", "scoring_moment"]].merge(facts, on="sha256", how="left")
     if vocabulary is None:
         vocabulary = fit_vocabulary(rows)
     signature = signature_columns(rows, rows["scoring_moment"])
     static = static_columns(rows, rows["scoring_moment"], signature["sg_verified"], vocabulary)
-    block = pd.concat([rows[["sha256"]], signature, static], axis=1)
-    block.insert(1, "pe_as_of", rows["scoring_moment"].to_numpy())
-    return block, vocabulary
+    as_of = pd.DataFrame({"pe_as_of": rows["scoring_moment"].to_numpy()}, index=rows.index)
+    parts = [rows[["sha256"]], as_of, signature, static]
+    if "res_n" in rows.columns:
+        parts.append(resource_columns(rows, vocabulary))
+    return pd.concat(parts, axis=1), vocabulary

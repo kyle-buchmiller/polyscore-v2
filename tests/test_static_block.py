@@ -135,3 +135,61 @@ def test_a_vendor_claim_without_a_valid_signature_is_its_own_column():
     block, _ = sb.build(cohort, facts)
     assert block.loc[0, "st_ver_claims_big_vendor"] == 1
     assert block.loc[0, "st_ver_big_vendor_not_validly_signed"] == 1
+
+
+def resource_row(sha="a" * 64, entries=None):
+    if entries is None:
+        entries = [
+            {"type": "RT_ICON", "size": "2048", "entropy": 3.0, "mimetype": "image/png",
+             "language": "LANG_NEUTRAL"},
+            {"type": "RT_RCDATA", "size": "8192", "entropy": 7.9, "mimetype": "application/x-dosexec",
+             "extended_mimetype": "PE32 executable", "language": "LANG_RUSSIAN"},
+            {"type": "PAYLOAD", "size": "0x1000", "entropy": 7.5, "mimetype": "application/zip",
+             "language": "LANG_RUSSIAN"},
+            {"type": "RT_VERSION", "size": "512", "entropy": 3.4, "mimetype": "application/octet-stream",
+             "language": "LANG_ENGLISH"}]
+    return {"sha256": sha, "metadata": {"pefile": {"resources": entries} if entries else {}}}
+
+
+def test_resource_facts_summarise_the_table():
+    facts = dict(zip(sb.RESOURCE_FIELDS, sb.resource_facts(resource_row()), strict=True))
+    assert facts["res_n"] == 4 and facts["res_total"] == 2048 + 8192 + 4096 + 512
+    assert facts["res_biggest"] == 8192 and facts["res_ent_max"] == 7.9
+    assert facts["res_n_high"] == 2 and facts["res_high_bytes"] == 8192 + 4096
+    assert facts["res_n_exec"] == 1 and facts["res_exec_bytes"] == 8192 and facts["res_n_archive"] == 1
+    assert facts["res_n_types"] == 4 and facts["res_n_custom"] == 1 and facts["res_n_icon"] == 1
+    assert facts["res_has_version"] == 1 and facts["res_has_manifest"] == 0
+    assert facts["res_n_rcdata"] == 1 and facts["res_rcdata_bytes"] == 8192
+    assert facts["res_n_langs"] == 3 and facts["res_language"] == "LANG_RUSSIAN"
+    assert facts["res_neutral_only"] == 0
+    empty = dict(zip(sb.RESOURCE_FIELDS, sb.resource_facts(resource_row(entries=[])), strict=True))
+    assert empty["res_n"] == 0 and empty["res_language"] is None and empty["res_ent_max"] is None
+
+
+def test_a_missing_table_reads_zero_only_where_the_analyzer_parsed_the_file():
+    unparsed = pool_row("c" * 64)
+    del unparsed["metadata"]["pefile"]["sections"]
+    hollow = pool_row("b" * 64)
+    hollow["metadata"]["pefile"]["sections"].append({"name": ".rsrc", "entropy": 0.0, "raw_size": "512"})
+    shas = ["a" * 64, "b" * 64, "c" * 64, "d" * 64]
+    facts = sb.facts_frame(
+        [sb.record_facts(record(sha)) for sha in shas],
+        [sb.metadata_facts(row) for row in (pool_row("a" * 64), hollow, unparsed, pool_row("d" * 64))],
+        [sb.resource_facts(resource_row("a" * 64)), sb.resource_facts(resource_row("b" * 64, entries=[])),
+         sb.resource_facts(resource_row("c" * 64, entries=[]))])
+    cohort = pd.DataFrame({"sha256": shas, "scoring_moment": pd.to_datetime(["2024-07-01"] * 4, utc=True)})
+    block, vocabulary = sb.build(cohort, facts)
+    rs = block.set_index("sha256")[[c for c in block.columns if c.startswith("rs_")]]
+    assert all(str(t) == "float32" for t in rs.dtypes) and vocabulary["rs_lang_"] == ["lang_russian"]
+    with_table, hollow_row = rs.loc["a" * 64], rs.loc["b" * 64]
+    assert with_table["rs_has"] == 1 and with_table["rs_n_exec"] == 1 and with_table["rs_lang_00"] == 1
+    assert round(float(with_table["rs_share"]), 4) == round((2048 + 8192 + 4096 + 512) / 200_000, 4)
+    assert hollow_row["rs_has"] == 0 and hollow_row["rs_empty_section"] == 1 and hollow_row["rs_n_log"] == 0
+    assert hollow_row["rs_lang_00"] == 0 and np.isnan(hollow_row["rs_ent_max"])
+    assert rs.loc["c" * 64].isna().all() and rs.loc["d" * 64].isna().all()
+
+
+def test_the_block_has_no_resource_columns_without_the_resource_stream():
+    cohort = pd.DataFrame({"sha256": ["a" * 64], "scoring_moment": pd.to_datetime(["2024-07-01"], utc=True)})
+    block, vocabulary = sb.build(cohort, frame([record()], [pool_row()]))
+    assert not [c for c in block.columns if c.startswith("rs_")] and "rs_lang_" not in vocabulary
