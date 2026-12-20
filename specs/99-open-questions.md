@@ -38,7 +38,11 @@ this file is what blocks us now.
   days and is meant to be set from the gap distribution stage 02 reports. Two outcomes
   change the plan rather than the parameter: a p90 far beyond the horizon means most labels
   are not T+30 labels, and gaps that are systematically longer for contested artifacts than
-  for consensus ones mean the heterogeneity tracks difficulty.
+  for consensus ones mean the heterogeneity tracks difficulty. The rescan pool keeps every
+  gap ([13](./13-rescan-pool.md#Deviations)): no cap, chosen 2026-12-15, with stage 07's
+  by-gap table as the check. Under the split by date the folds differ in gap by
+  construction, since the oldest files carry the longest gaps, so the table is read with
+  that in mind.
 - <del>**The §9 band thresholds, and the answering-engine floor.**</del> — **revised 2026-11-03,
   by judgement** ([`0012`](../decisions/0012-band-edges-halved.md)): the edges are halved
   to `0.1` / `0.4` with consensus malicious at `m ≥ 0.5`, because nothing on this roster
@@ -223,17 +227,45 @@ only access.
   (`--programs`), built outside the pipeline. The table and the header build id do not
   recognise every copy: five adjudicated programs span two to six keys each, so a copy of
   theirs that is not a gold file is not held out with them. Dropping every row that shares
-  a family string with a gold file leaves the direction unchanged. Three guards are also
+  a family string with a gold file leaves the direction unchanged. A pool run that reads
+  the pilot's slice (`--slice`) has the table for the pilot's files alone: a copy elsewhere
+  in the pool is held out only when it shares a header build id with a file of the gold
+  file's program. `--hold-family` is the check on what that leaves. Three guards are also
   owed and change nothing today: the header ids are read last line wins with no check of
   the reader's version, the labels are not checked against the hash the draw recorded, and
   (c)'s fold-seed spread is printed but is in no interval.
 - **A one-month window has no temporal test fold.** SS5's 30-day gap pushes
   `test_not_before` past the window's end (1,671 rows dropped in the gap, test n = 0); only
-  the random grouped split has one. Either the frame spans three months or more (an earlier
+  the random split has one. Either the frame spans three months or more (an earlier
   slice month, rescanned under the same rule, with its longer gap recorded) or the split's
   gap and fractions are set for the window as a recorded deviation. Planned (Kyle,
   2026-11-18): once this pilot is through, the whole process is repeated on a wider window
-  and the two are compared.
+  and the two are compared. The split by date alone
+  ([0019](../decisions/0019-the-split-is-by-date-alone.md)) does not change this: the gap
+  passes a one-month window's end under any forward split.
+- **The gold slice of a pool run split by date sits in its test fold.** The 200 gold files
+  of `forced-c` were first seen in the pilot month, after the pool's test cut. Stage 07c
+  scores gold files out of fold among the rows outside the test fold, and stops when a gold
+  file is a test row. A slice drawn across the pool's dates, the blind `pool-a` draw
+  included, has files on both sides of the cut and stops the stage the same way. Open: read
+  them inside stage 09's one opening, scored by the frozen models, or keep adjudicated files
+  out of the test fold by rule.
+- **The family key of the second reading.** Stage 09 reads the test fold a second time on
+  the rows whose family is not in train
+  ([0019](../decisions/0019-the-split-is-by-date-alone.md)), and the family is the modal
+  family string at T ([0011](../decisions/0011-provisional-pilot-rules.md)). A name engines
+  give to many programs counts as seen, and a file no engine named counts as not seen. A
+  TLSH cluster or a program key would make the reading mean what it says. The key is one
+  column for the whole frame (`splits.grouping_key`): once any row has a TLSH cluster, a
+  row without one is its own family, and does not fall back to its `imphash` as §5 words it.
+- **The random split draws from every row.** It holds rows of the temporal test fold in
+  its train and validate files, so stage 07 fits `(b_random)` on them and prints its validate
+  numbers before stage 09 opens the test fold. The look-once rule counts openings of
+  `test.parquet` and does not see this. Open: draw the random split from the rows outside
+  the temporal test fold, or fit `(b_random)` inside stage 09.
+- **`--compare-runs` across runs that share files.** Stage 09 scores another run's model
+  (b) on this run's test fold. Two pool runs hold the same files under different cuts, so
+  the other run's train fold can hold this fold's rows, and nothing checks it.
 - **What PolyScore v2 says about a memory image.**
   [0017](../decisions/0017-memory-images-are-not-training-material.md) takes memory images
   out of the training population (§10) and leaves the reference population (§1) alone, and

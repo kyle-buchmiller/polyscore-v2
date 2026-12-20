@@ -20,6 +20,9 @@ from .labels import BANDS_AT_T
 
 CUSTOMER = "customer"
 
+#: Where the label-gap buckets begin, in days from the scoring moment to the label scan.
+GAP_EDGES_DAYS = (0, 90, 180, 365, 730)
+
 
 def auc(y: np.ndarray, s: np.ndarray, w: np.ndarray | None = None) -> float:
     """ROC-AUC, or NaN when it is undefined (fewer than two rows, or one class)."""
@@ -61,6 +64,55 @@ def fmt_bands(per_band: dict | None, key: str = "auc") -> str:
         return "no band_t column"
     return ", ".join(f"{b} {fmt(v[key]).strip()} (n={v['n']}, pos={v['positives']})"
                      for b, v in per_band.items())
+
+
+def gap_bucket(days: pd.Series) -> pd.Series:
+    """The label-gap bucket of each row, named by its days: `0-89`, `90-179`, ... `730+`.
+    A row with no gap has none."""
+    names = [f"{lo}-{hi - 1}" for lo, hi in zip(GAP_EDGES_DAYS, GAP_EDGES_DAYS[1:], strict=False)]
+    names.append(f"{GAP_EDGES_DAYS[-1]}+")
+    return pd.cut(days, bins=[*GAP_EDGES_DAYS, math.inf], labels=names, right=False).astype(object)
+
+
+def by_gap(train: pd.DataFrame, validate: pd.DataFrame, scores: dict[str, np.ndarray],
+           y_col: str = "y") -> dict:
+    """Per band at T and label-gap bucket: the rows and positives of each fold, and each scorer's
+    AUC on validate. `scores` are aligned to validate's rows; the gap is `horizon_days`. A bucket
+    no row of the band falls in is left out. see specs/04-pipeline.md § Stage contracts (07)"""
+    gap_t, gap_v = gap_bucket(train["horizon_days"]), gap_bucket(validate["horizon_days"])
+    y_t, y_v = train[y_col].to_numpy(), validate[y_col].to_numpy()
+    out: dict = {}
+    for band in BANDS_AT_T:
+        for name in pd.unique(gap_bucket(pd.Series(GAP_EDGES_DAYS, dtype="float64"))):
+            t = ((train["band_t"] == band) & (gap_t == name)).to_numpy()
+            v = ((validate["band_t"] == band) & (gap_v == name)).to_numpy()
+            if not (t.any() or v.any()):
+                continue
+            out.setdefault(band, {})[name] = {
+                "train": {"n": int(t.sum()), "positives": int(y_t[t].sum())},
+                "validate": {"n": int(v.sum()), "positives": int(y_v[v].sum())},
+                "auc": {key: auc(y_v[v], s[v]) for key, s in scores.items()}}
+    return out
+
+
+def fmt_by_gap(table: dict) -> list[str]:
+    """The by-gap table as lines: a row per band and bucket, a column per scorer."""
+    if not table:
+        return ["  no rows"]
+    scorers = list(next(iter(next(iter(table.values())).values()))["auc"])
+
+    def share(cell: dict) -> str:
+        if not cell["n"]:
+            return f"{0:>9d}   n/a"
+        return f"{cell['n']:>9d} {100 * cell['positives'] / cell['n']:5.1f}"
+    head = f"  {'band at T':20s}{'gap, days':>10s} {'train n':>9s} {'mal%':>5s} {'valid n':>9s} {'mal%':>5s}"
+    lines = [head + "  " + " ".join(f"{k:>10s}" for k in scorers)]
+    for band, buckets in table.items():
+        for i, (name, cell) in enumerate(buckets.items()):
+            folds = f"{share(cell['train'])} {share(cell['validate'])}"
+            row = f"  {band if i == 0 else '':20s}{name:>10s} {folds}"
+            lines.append(row + "  " + " ".join(f"{fmt(cell['auc'][k]):>10s}" for k in scorers))
+    return lines
 
 
 def prob_metrics(df: pd.DataFrame, prob: np.ndarray, y_col: str = "y") -> dict:

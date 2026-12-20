@@ -158,3 +158,20 @@ def fresh(path: Path, overwrite: bool) -> Path:
 
 def read_manifest(path: Path) -> dict:
     return json.loads(path.with_suffix(".manifest.json").read_text())
+
+
+# The stages that fit, by the manifest each writes under models/.
+FITTED = {"models": "07 and 08", "calibration": "08"}
+
+
+def same_split(run_dir: Path, *fitted: str, tail: str = "") -> str | None:
+    """The id stage 05 gave the run's split, once each named manifest under models/ is seen to
+    carry it. A model or a calibrator fitted on another split has seen other rows, so a fold of
+    this one is not held out from it. None for a split written before the id existed."""
+    here = read_manifest(run_dir / "splits" / "splits").get("split_id")
+    for name in fitted:
+        there = read_manifest(run_dir / "models" / name).get("split_id")
+        if there != here:
+            raise SystemExit(f"models/{name}.manifest.json was written from split {there}, and splits/ holds "
+                             f"split {here}: re-run {FITTED[name]}.{tail}")
+    return here

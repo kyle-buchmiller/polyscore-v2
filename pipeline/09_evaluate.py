@@ -11,10 +11,16 @@ next to the metric, because after twenty looks the number carries the optimism o
 best-of-twenty draw.
 
 The headline is ROC-AUC on the SS1 slice, reweighted by 1/pi; pooled AUC is printed and
-quoted nowhere. Also: grouped vs random split (model b vs b_random -- the memorisation
-gap), the shuffled-label control (must be ~0.5), per-stratum and per-provenance slices,
-Brier against the base-rate Brier, and the width of the reliability bands -- which is the
-finding that sizes the adjudication budget.
+quoted nowhere. THE TEST FOLD IS READ TWICE (SS5): on every row, and on the rows whose family
+is not in the train fold, each scorer and baseline on both; (b_random) is read on the random
+split's own test file and gets no second reading. Also: temporal vs random split
+(model b vs b_random), the shuffled-label control (must be ~0.5), per-stratum and
+per-provenance slices, Brier against the base-rate Brier, and the width of the reliability
+bands -- which is the finding that sizes the adjudication budget.
+
+BEFORE THE FOLD IS OPENED the stage checks, on schemas and manifests alone, that the split
+carries `family_in_train` and that 07 and 08 were fitted on this split (`split_id`): a model
+from an earlier split may have trained on rows that are test rows now.
 
 --compare-runs r1 r2 ...: score each run's model (b) on THIS run's test fold and report
 the spread -- AUC, per-artifact score MAD, pairwise Spearman. The spec's shared set is
@@ -37,13 +43,14 @@ import math
 import joblib
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 
 from polyscore_v2.calibration import Combiner
 from polyscore_v2.config import settings
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.metrics import auc, fmt, fmt_bands, metrics_table, prob_metrics, reliability
 from polyscore_v2.modelling import design, raw_score
-from polyscore_v2.runs import load_run
+from polyscore_v2.runs import load_run, same_split
 
 log = configure()
 
@@ -61,29 +68,52 @@ def main() -> None:
     ap.add_argument("--compare-runs", nargs="*", default=[], help="other run_ids whose model b is scored on this test fold")
     a = ap.parse_args()
     run = load_run()
+    test_path = run.dir / "splits" / "test.parquet"
+    if "family_in_train" not in pq.read_schema(test_path).names:   # checked on the schema: no row is read
+        raise SystemExit(f"{test_path} has no family_in_train column: re-run 05. "
+                         "The test set was not opened.")
+    split = same_split(run.dir, "models", "calibration", tail=" The test set was not opened.")
+    if split is None:
+        raise SystemExit(f"{test_path.parent} carries no split_id: re-run 05. The test set was not opened.")
     n_access = log_access(run.dir, "09_evaluate")
-    test = pd.read_parquet(run.dir / "splits" / "test.parquet")
+    test = pd.read_parquet(test_path)
     test_r = pd.read_parquet(run.dir / "splits" / "test_random.parquet")
     models_dir = run.dir / "models"
     comb_json = json.loads((models_dir / "combiner.json").read_text())
     combiner = Combiner(weights=comb_json["weights"], provisional=comb_json["provisional"])
     cal_manifest = json.loads((models_dir / "calibration.manifest.json").read_text())
     rng = np.random.default_rng(settings.random_seed)
+    unseen = ~test["family_in_train"].to_numpy(dtype=bool)
 
-    out = {"run_id": run.run_id, "test_n": int(len(test)), "test_accesses": n_access,
-           "calibration": cal_manifest.get("calibration"), "baselines": {}, "models": {}}
-    L = [f"evaluate -- run {run.run_id}: test n={len(test)}, calibration={out['calibration']}"
+    out = {"run_id": run.run_id, "split_id": split, "test_n": int(len(test)), "test_accesses": n_access,
+           "calibration": cal_manifest.get("calibration"), "baselines": {}, "models": {},
+           "family_not_in_train": {"test_n": int(unseen.sum()), "baselines": {}, "models": {}}}
+    L = [f"evaluate -- run {run.run_id}: test n={len(test)}, of which family not in train "
+         f"n={int(unseen.sum())}, calibration={out['calibration']}"
          + (f"   ** test set opened {n_access} times **" if n_access > 2 else ""),
          "", "BASELINES on test                    pooled  x1/pi    SS1   x1/pi"]
 
     def row(name, m):
         return f"{name:34s} {fmt(m['pooled_raw'])} {fmt(m['pooled_reweighted'])}   {fmt(m['s1_raw'])} {fmt(m['s1_reweighted'])}  (n={m['s1_n']})"
-    out["baselines"]["3_engine_count"] = metrics_table(test, test["n_malicious"].to_numpy(dtype="float64"))
+
+    def second(kind: str, key: str, score: np.ndarray) -> str:
+        """The second reading of SS5: the scorer on the test rows whose family is not in train."""
+        if not unseen.any():
+            return "      family not in train: no rows"
+        m = out["family_not_in_train"][kind][key] = metrics_table(test[unseen], score[unseen])
+        return "      family not in train, per band: " + fmt_bands(m.get("per_band"))
+
+    count = test["n_malicious"].to_numpy(dtype="float64")
+    out["baselines"]["3_engine_count"] = metrics_table(test, count)
     L.append(row("3 malicious-engine count at T", out["baselines"]["3_engine_count"]))
     L.append("      per band at T (SS6): " + fmt_bands(out["baselines"]["3_engine_count"].get("per_band")))
+    L.append(second("baselines", "3_engine_count", count))
     if "incumbent_polyscore" in test.columns and test["incumbent_polyscore"].notna().any():
-        out["baselines"]["4_incumbent"] = metrics_table(test, test["incumbent_polyscore"].fillna(0).to_numpy(dtype="float64"))
+        incumbent = test["incumbent_polyscore"].fillna(0).to_numpy(dtype="float64")
+        out["baselines"]["4_incumbent"] = metrics_table(test, incumbent)
         L.append(row("4 incumbent PolyScore at T", out["baselines"]["4_incumbent"]))
+        L.append("      per band at T (SS6): " + fmt_bands(out["baselines"]["4_incumbent"].get("per_band")))
+        L.append(second("baselines", "4_incumbent", incumbent))
     L += ["", "MODELS on test (raw score ranks; calibrated probability for Brier)"]
 
     scores = {}
@@ -112,12 +142,14 @@ def main() -> None:
                      + "   per provenance: " + ", ".join(f"{k}={fmt(v).strip()}" for k, v in m["per_provenance"].items()))
         if m.get("per_band"):
             L.append("      per band at T (SS6): " + fmt_bands(m["per_band"]))
+        if fold is test:
+            L.append(second("models", key, s))
 
     L.append("")
     if "b" in scores and "b_random" in scores:
         g = out["models"]["b"]["auc"]["pooled_reweighted"]; r = out["models"]["b_random"]["auc"]["pooled_reweighted"]
-        out["memorisation_gap"] = {"grouped_temporal": g, "random_optimistic": r, "gap": (r - g) if not (math.isnan(g) or math.isnan(r)) else None}
-        L.append(f"grouped-temporal vs random split, model b: {fmt(g)} vs {fmt(r)}  -> gap {fmt(out['memorisation_gap']['gap'])}  (the gap is the finding)")
+        out["random_split_gap"] = {"temporal": g, "random_optimistic": r, "gap": (r - g) if not (math.isnan(g) or math.isnan(r)) else None}
+        L.append(f"temporal vs random split, model b: {fmt(g)} vs {fmt(r)}  -> gap {fmt(out['random_split_gap']['gap'])}  (what scoring later files costs)")
     if "b" in scores:
         fold, s = scores["b"]
         y_shuf = rng.permutation(fold["y"].to_numpy())

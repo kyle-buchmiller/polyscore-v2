@@ -42,7 +42,7 @@ from polyscore_v2.labels import assert_calibration_eligible
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.metrics import CUSTOMER, prob_metrics
 from polyscore_v2.modelling import design, raw_score
-from polyscore_v2.runs import load_run
+from polyscore_v2.runs import load_run, same_split
 
 log = configure()
 
@@ -54,6 +54,8 @@ def main() -> None:
     ap.add_argument("--signal-weights", type=Path, default=None, help="JSON {signal: log-odds weight} for the combiner")
     a = ap.parse_args()
     run = load_run()
+    # A calibrator fitted on a validate fold the models trained on would look better than it is.
+    split = same_split(run.dir, "models")
     val = pd.read_parquet(run.dir / "splits" / "validate.parquet")
     models_dir = run.dir / "models"
 
@@ -76,6 +78,7 @@ def main() -> None:
     w = (1.0 / cal_set["pi"]).to_numpy()
 
     manifest = {"stage": "08_calibrate", "run_id": run.run_id, "written_at": dt.datetime.now(dt.UTC).isoformat(),
+                "split_id": split,
                 "calibration": "provisional" if provisional else "adjudicated", "calibration_set": which,
                 "n_calibration": int(len(cal_set)), "calibrators": {}}
     lines = [f"calibrate -- run {run.run_id}: {which}, n={len(cal_set)}, calibration={manifest['calibration']}", ""]

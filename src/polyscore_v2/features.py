@@ -182,8 +182,8 @@ def aggregates(assertions: pd.DataFrame, artifacts: pd.Index | None = None) -> p
 
 def family_scalars(assertions: pd.DataFrame, artifacts: pd.Index | None = None) -> pd.DataFrame:
     """Family-string scalars over the T scan's malicious verdicts (labels.family_class).
-    `modal_family` is the string itself: carried as META for the split's grouping, never
-    a feature."""
+    `modal_family` is the string itself: carried as META for the family group
+    (splits.grouping_key), never a feature."""
     from .labels import family_class  # local import: labels imports config, not features
 
     a = _verdict_frame(assertions)

@@ -27,11 +27,16 @@ cares about.
 Enforcement is physical, not procedural:
 
 - `05_split.py` writes the test split to `data/splits/test.parquet`;
-- **nothing in `pipeline/` loads it except `09_evaluate.py`**;
+- **nothing in `pipeline/` loads it except `09_evaluate.py`**; 07b and 07c read its
+  `sha256` column alone, to leave its rows out of their folds;
 - every access is appended to `data/reports/test_access.log` with a timestamp;
 - if the count exceeds two, `09_evaluate.py` prints that count next to the metric.
 
 Treat any code outside stage 09 that reads the test split as a bug.
+
+One opening gives two readings (estimand §5): every row, and the rows whose family has no
+row in the train fold. Stage 09 computes both in the same run, so the second is not a
+second look.
 
 Note: stage 08 (calibrate) deliberately fits on **validate**, not test — a stage that
 both fits and measures cannot honour the rule above.
@@ -61,6 +66,11 @@ the pipeline holds:
   `malicious` and `benign` ones enter, cannot fill the bins of one, so stage 08 stays
   provisional until a larger adjudicated set exists.
 - **Every look is logged** to `reports/gold_access.log`, as the test split's are.
+- **A side run decides nothing.** Another run's refits read against this slice, and the
+  same reading with each gold file's family held out of its training folds, are dated side
+  runs of stage 07c. They are written beside the reading and logged with the slice. A wider
+  run read this way shows how a model trained on more files reads against checked answers.
+  It cannot rank two models, for the reason above.
 
 ## What to produce
 
@@ -69,7 +79,8 @@ the pipeline holds:
 | Baseline table | what does trivial look like? | printed first, always |
 | ROC-AUC | does it rank bad above good? | compare to baseline 3, **not** to 0.5 |
 | **ROC-AUC per band at T** | does it rank where the count cannot? | **the headline (§6, 0016)**: clean, contested, leaning malicious, each beside baseline 3 in that band; the contested band decides; pooled after them, quoted nowhere |
-| Grouped vs random split | how much was memorisation? | the gap is the finding |
+| **The test fold read twice** | how much rests on families the model has seen? | every row, then the rows whose family is not in train, per band at T, each beside its baselines (§5, 0019) |
+| Temporal vs random split | what does scoring later files cost? | the gap is the finding |
 | Reliability diagram | do the numbers mean what they say? | dots on the diagonal; a rehearsal at pilot scale |
 | Brier score | ranking and honesty together | report against the base-rate Brier |
 | **ROC-AUC on the §1 slice** | does it work *where it is deployed*? | **this is the headline number, not the pooled one** |
@@ -140,9 +151,9 @@ label-fabrication bug where unlabelled rows quietly become "benign".
 ## What success looks like
 
 Not a high number — a **defensible** one: baseline 3 in a plausible range, a model that
-beats it by more than the noise band, an honest gap between the grouped and random
-splits, and a reliability diagram whose error bars tell you how many adjudicated labels
-the real thing will need.
+beats it by more than the noise band, a second reading of the test fold quoted beside the
+first, an honest gap between the temporal and random splits, and a reliability diagram
+whose error bars tell you how many adjudicated labels the real thing will need.
 
 Finding baseline 3 at 0.98 instead is also a success. It means the labels are circular,
 discovered in two weeks for the price of a query rather than in two years and a

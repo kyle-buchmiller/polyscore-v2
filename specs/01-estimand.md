@@ -288,13 +288,21 @@ happened. The validation arm uses `ai instance rescan <start> <end>` with start/
 
 **How is the data divided so the test is honest?**
 
-Forward in time **and** grouped by family. Earliest ~60% train, next ~15% validate,
+Forward in time, by scoring moment alone. Earliest ~60% train, next ~15% validate,
 last ~25% test, with a gap of at least the label horizon between the end of training
-and the start of testing. Grouping key: TLSH cluster, falling back to `imphash`.
+and the start of testing. A cut is a moment, so rows that share one share a fold.
+
+A family may sit on both sides of a cut
+([`0019`](../decisions/0019-the-split-is-by-date-alone.md)). Production scores tomorrow's
+files of the families it learned from yesterday, and the test fold keeps that. What a model
+owes to having seen a family is measured and not designed out: **the test fold is read
+twice**, on every row and on the rows whose family has no row in the train fold. The two
+readings are quoted together, each beside its baselines. Family key: TLSH cluster, falling
+back to `imphash`; a row with neither is a family of its own.
 
 The naive random split is **also computed and reported, clearly labelled optimistic**.
-The gap between the two is a deliverable: it is the honest measure of how much apparent
-performance was memorisation.
+The gap between it and the temporal split is a deliverable: it is what the model loses on
+files later than everything it learned from.
 
 ## 6. Primary metric
 
@@ -587,7 +595,7 @@ short named list — never the document. And 30M rows is past what pandas handle
 comfortably: stage 04 pivots with arrow in artifact-keyed chunks rather than loading the
 matrix whole.
 
-**Estimand version:** `8` · frozen 2026-11-18 · unsigned
+**Estimand version:** `10` · frozen 2026-12-18 · unsigned
 
 | Version | Change |
 |---|---|
@@ -599,6 +607,7 @@ matrix whole.
 | 6 (2026-11-03) | §9 band edges halved, consensus malicious at `m ≥ 0.5`; answering floor provisionally 10 — [`0012`](../decisions/0012-band-edges-halved.md) |
 | 7 (2026-11-10) | §3 the answer column reads movement, not the level at the horizon; §6 AUC per band at T; §8 the gate per band, with the coverage hold-out — [`0016`](../decisions/0016-convergence-label-and-within-band-gate.md) |
 | 8 (2026-11-18) | §10 memory images are out of the training population; on-disk variants of one program stay — [`0017`](../decisions/0017-memory-images-are-not-training-material.md) |
+| 9 (2026-12-16) | §5 the split is by scoring moment alone; a family may sit in more than one fold, and the test fold is read twice — [`0019`](../decisions/0019-the-split-is-by-date-alone.md) |
 | 10 (2026-12-18) | §3 `unwanted` counts as malicious in the training target; `undecidable` stays rate-only — [`0020`](../decisions/0020-unwanted-counts-as-malicious.md) |
 
 **No results have been produced under any version**, so no version bump here has

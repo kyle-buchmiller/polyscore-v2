@@ -1,17 +1,20 @@
-"""Temporal and family-grouped splitting. See specs/01-estimand.md SS5, specs/04-pipeline.md (05).
+"""Splitting forward in time, and the family a row belongs to. See specs/01-estimand.md SS5,
+specs/04-pipeline.md (05).
 
 Two traps this exists to avoid:
   TIME    -- production always scores tomorrow's files with yesterday's model, so the test
              fold must be later than training, with a horizon-sized gap between them.
-  FAMILY  -- ten thousand samples of one family are nearly one sample; a group is never
-             split across folds.
+  FAMILY  -- ten thousand samples of one family are nearly one sample. The folds are cut by
+             date alone, so every row says whether its family is in the train fold, and the
+             test fold is read a second time on the rows whose family is not.
 The random split is computed deliberately, beside the honest one, so the gap between the
-two -- the memorisation the honest split refuses -- can be reported.
+two -- what the model loses on files later than everything it learned from -- can be reported.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 
 import numpy as np
 import pandas as pd
@@ -55,15 +58,24 @@ def joined(keys: list[pd.Series]) -> np.ndarray:
     return np.array([find(i) for i in range(n)])
 
 
-def temporal_grouped(df: pd.DataFrame, *, train_frac: float, validate_frac: float) -> pd.Series:
-    """Fold per row: groups ordered by their earliest scoring moment, cut whole at the fractions."""
-    first = df.groupby("group")["scoring_moment"].min().sort_values()
-    sizes = df.groupby("group").size().reindex(first.index)
-    cum = sizes.cumsum() / len(df)
-    fold_of_group = pd.Series("train", index=first.index)
-    fold_of_group[cum > train_frac] = "validate"
-    fold_of_group[cum > train_frac + validate_frac] = "test"
-    return df["group"].map(fold_of_group)
+def temporal(df: pd.DataFrame, *, train_frac: float,
+             validate_frac: float) -> tuple[pd.Series, pd.Timestamp, pd.Timestamp]:
+    """Fold per row by scoring moment alone, and the two cuts. Validate begins at the moment of
+    the first row past the train fraction and test at the first past both, so rows that share a
+    moment share a fold. A cut no row reaches is NaT, and its fold is empty; two cuts on one
+    moment leave validate empty. A row with no moment has no place in time and is refused."""
+    moments = df["scoring_moment"]
+    if moments.isna().any():
+        raise ValueError(f"{int(moments.isna().sum())} rows have no scoring moment")
+    ordered = moments.sort_values(ignore_index=True)
+    n_train = int(round(train_frac * len(ordered)))
+    n_validate = int(round(validate_frac * len(ordered)))
+    validate_from, test_from = (ordered.iloc[k] if k < len(ordered) else pd.NaT
+                                for k in (n_train, n_train + n_validate))
+    fold = pd.Series("train", index=df.index)
+    fold[moments >= validate_from] = "validate"
+    fold[moments >= test_from] = "test"
+    return fold, validate_from, test_from
 
 
 def horizon_gap(df: pd.DataFrame, fold: pd.Series, *, horizon_days: int) -> tuple[pd.Series, pd.Timestamp, pd.Timestamp]:
@@ -75,9 +87,19 @@ def horizon_gap(df: pd.DataFrame, fold: pd.Series, *, horizon_days: int) -> tupl
     return in_gap, train_end, gap_start
 
 
-def straddling_groups(df: pd.DataFrame, fold: pd.Series) -> int:
-    """How many groups appear in more than one fold. Must be zero."""
-    return int((df.assign(_fold=fold).groupby("group")["_fold"].nunique() > 1).sum())
+def family_in_train(df: pd.DataFrame, fold: pd.Series) -> pd.Series:
+    """Whether the row's family group has a row in the train fold. A row with no family is its
+    own group, so outside the train fold it never does."""
+    return df["group"].isin(set(df.loc[fold == "train", "group"]))
+
+
+def split_id(df: pd.DataFrame, folds: tuple[str, ...] = ("fold", "fold_random")) -> str:
+    """One id for the folds as dealt: two splits share it only when every row sits in the same
+    fold of each, whatever the order of the rows."""
+    key = df["sha256"].astype(str)
+    for column in folds:
+        key = key + "\t" + df[column].astype(str)
+    return hashlib.sha256("\n".join(sorted(key)).encode()).hexdigest()[:16]
 
 
 def random_split(df: pd.DataFrame, *, seed: int, train_frac: float, validate_frac: float) -> pd.Series:

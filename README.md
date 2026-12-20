@@ -89,8 +89,8 @@ Where it stands, as of 2026-10-07:
   Postgres tunnel needs. The PE gate's Cloudflare door issues a token and then refuses it
   (runbook § The OpenSearch door), so it waits on the zone's administrator too.
 - **The label rule and four other stand-ins are provisional** — engines for clusters,
-  family strings for specificity, no stability check, the modal family as the split
-  group, calibration on grade-1 labels only with `--provisional`
+  family strings for specificity, no stability check, the modal family as the family
+  key, calibration on grade-1 labels only with `--provisional`
   ([`0011`](./decisions/0011-provisional-pilot-rules.md), status *Proposed*). The first
   prod reports are what the real rules get chosen against.
 - **Not built yet, by design and recorded:** a scoring entry point that loads a model and
@@ -173,7 +173,7 @@ make compose     # step 4 — the composition table of the base (RUN=<id> adds a
 make draw        # step 5 — 01b: the stratified, seeded draw; pi recorded; never touches the database
 make label       # step 6 — attach the answer column
 make features    # step 7 — the feature matrix (and the control sample's)
-make split       # step 8 — temporal + family-grouped split, plus the random variant
+make split       # step 8 — temporal split with each row's family marked, plus the random variant
 make baselines   # step 9 — the four baselines and the probes (BASELINES_FLAGS=--no-gate to report, not exit)
 make gold-draw   # step 6b — the 200-file gold slice to adjudicate, drawn at random from the contested band
 make train       # step 10 — the three comparisons, tuned on validate

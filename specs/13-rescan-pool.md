@@ -95,7 +95,10 @@ Each is written into the base and cohort manifests.
   and the longest is 1,434. A longer gap gives the engines longer to converge, so labels at
   different gaps are not the same measurement
   ([99](./99-open-questions.md#Open-questions), the label-gap tolerance). The gap is on every
-  row, so a later stage can cap it or model it. `--max-gap-days` caps it in the frame.
+  row, so a later stage can cap it or model it. `--max-gap-days` caps it in the frame. The
+  pool runs set no cap and keep every file. Stage 07 reads each fold by gap instead
+  ([04](./04-pipeline.md#Stage-contracts)): rows, malicious share and validate AUC per band at
+  T and gap bucket, so that a fit leaning on old labels shows.
 - **Engines are keyed by display name.** The export's map is by name
   ([02](./02-data.md#Data)), so two engines registered under one name are one column and the
   export kept one of their verdicts. A model trained on these columns scores live scans by
@@ -173,3 +176,48 @@ The files not examined are the ones whose natural rescan gives no trainable labe
 bytes were not requested, so the rates of the unwanted and undecidable labels cannot be read
 from a run until they are. The two consensus bands were still being read when this was
 written.
+
+**The pool runs read against the pilot's gold slice, 2026-12-17.** Stage 07c's side runs
+([04](./04-pipeline.md#Stage-contracts)) read three pool runs against the 200 adjudicated
+files of `forced-c`. Every one of them is a contested-band row of the pool, at the pilot's
+scoring moment and with the pilot's count and cheap label. The refits are stage 07's, five
+repeats of five folds over every trainable row: equal weights on `pool-a` and `pool-b-flat`,
+the §9 band weights on `pool-b`. A gold file's folds keep its program out: the pilot's
+program table, the header build ids of the pool's frame and of the pilot's byte records, and
+the adjudicator's group. The second row of each run also keeps out every row that shares a
+family string with a gold file. The reading is adjudicated `malicious` (77 files) against
+adjudicated `benign` (19), reweighted by `1/π`, each model as its mean over the repeats. On
+these files the count at T reads 0.701 and the incumbent PolyScore 0.563, as in the pilot's
+own reading ([12](./12-api-slice-pilot.md#Runs)), where (b) read 0.331 and (c) 0.436.
+
+| Run | Rows fitted | Held out with a gold file | (b) | (c) | (c) less the count, 95% by file |
+|---|---|---|---|---|---|
+| `pool-a`, the three middle bands | 210,587 | 7,476 | 0.542 | 0.562 | −0.145 [−0.316, +0.035] |
+| the same, family held out | 210,587 | 100,271 | 0.621 | 0.640 | −0.065 [−0.255, +0.126] |
+| `pool-b-flat`, every band, equal weights | 1,266,600 | 12,205 | 0.551 | 0.565 | −0.130 [−0.310, +0.051] |
+| the same, family held out | 1,266,600 | 500,529 | 0.629 | 0.639 | −0.059 [−0.257, +0.145] |
+| `pool-b`, every band, §9 band weights | 1,266,600 | 12,205 | 0.542 | 0.552 | −0.141 [−0.314, +0.036] |
+| the same, family held out | 1,266,600 | 500,529 | 0.632 | 0.654 | −0.048 [−0.230, +0.138] |
+
+- **A pool model reads about 0.55 against checked answers.** That is above the pilot month's
+  own models, level with the incumbent, and below the count. Every interval of (c) against
+  the count includes zero. (b)'s excludes it in the three plain runs when files are
+  resampled, and in one of them, by 0.001, when whole programs are.
+- **Six times the files do not move it:** (c) reads 0.562 on the middle bands and 0.565 on
+  every band.
+- **The two weightings cannot be told apart.** (c)'s repeats span 0.543 to 0.600 with equal
+  weights and 0.504 to 0.621 with band weights. The pool runs go forward with equal weights,
+  the simpler of the two (chosen 2026-12-15). This reading was a check on that choice and
+  not the tie-break: 96 files cannot rank two models
+  ([05](./05-evaluation.md#Evaluation)).
+- **Holding the families out raises every number, by 0.07 to 0.10.** In each run every
+  repeat of the second row lies above every repeat of the first, so the rise is more than
+  the folds being dealt anew. The file-resampled intervals of the two rows still overlap,
+  and no interval was taken on the difference. The plain reading therefore does not rest on
+  copies the program keys miss. One explanation, not tested here: the cheap label is wrong
+  for whole families, and a model that has seen a gold file's family learned that label.
+- **What the slice is.** 200 files of one month and one band, with 19 `benign` files in 9
+  programs. These are looks 11 to 16 at its verdicts.
+- **The refits saw every row of the pool,** the rows after the date cuts included, so they
+  are one more reason the test fold of a pool run split by date is not unseen
+  ([0019](../decisions/0019-the-split-is-by-date-alone.md)).

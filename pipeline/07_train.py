@@ -7,7 +7,7 @@ Exactly three, tuned on validate only, against log loss -- never a threshold met
   (b) logistic regression, NEW two-column encoding
   (c) gradient-boosted trees (LightGBM), new encoding
 
-plus (b_random): (b) refitted on the random split, so stage 09 can price memorisation, and
+plus (b_random): (b) refitted on the random split, which stage 09 reads the temporal split against, and
 (b_verdicts): (b) without the coverage features -- which engines answered and how many --
 the model estimand SS8 quotes in a band where stage 06's coverage probe says who answered
 predicts the label on its own.
@@ -16,7 +16,9 @@ Prediction on record: (b) lands close to (c), and the gap between (a) and (b) --
 ENCODING change, not a model change -- dwarfs both.
 
 Every validate AUC is printed per band at T beside the count at T (SS6): the pooled
-number is owned by the consensus bands and decides nothing.
+number is owned by the consensus bands and decides nothing. Validate is read by label gap
+as well, per band at T, beside each fold's rows and malicious share: a cohort that keeps
+every gap shows there whether a fit leans on old labels (specs/13-rescan-pool.md).
 
 No class_weight. No synthetic oversampling. A cohort that kept every file can have the SS9
 band shares back as weights on the fit (POLYSCORE_BAND_WEIGHTS=design, specs/13-rescan-pool.md);
@@ -47,7 +49,7 @@ from sklearn.metrics import log_loss
 from polyscore_v2.config import settings
 from polyscore_v2.features import coverage_columns
 from polyscore_v2.logging_setup import configure
-from polyscore_v2.metrics import fmt_bands, metrics_table
+from polyscore_v2.metrics import GAP_EDGES_DAYS, by_gap, fmt_bands, fmt_by_gap, metrics_table
 from polyscore_v2.modelling import design, fit_b, fit_c, raw_score, training_weights
 from polyscore_v2.runs import load_run, read_manifest
 
@@ -98,7 +100,8 @@ def main() -> None:
     if out_dir.exists() and not a.overwrite:
         raise SystemExit(f"{out_dir} exists; pass --overwrite to replace it")
     out_dir.mkdir(exist_ok=True)
-    groups = read_manifest(splits / "splits")["feature_groups"]
+    split = read_manifest(splits / "splits")
+    groups = split["feature_groups"]
     train, val = pd.read_parquet(splits / "train.parquet"), pd.read_parquet(splits / "validate.parquet")
     train_r, val_r = pd.read_parquet(splits / "train_random.parquet"), pd.read_parquet(splits / "validate_random.parquet")
 
@@ -112,7 +115,8 @@ def main() -> None:
         "b_verdicts": ("(b) without the coverage features (SS8)", fit_lr, verdict_only, True, train, val),
     }
     manifest = {"stage": "07_train", "run_id": run.run_id, "written_at": dt.datetime.now(dt.UTC).isoformat(),
-                "random_seed": settings.random_seed, "class_weight": None, "oversampling": None, "models": {}}
+                "split_id": split.get("split_id"), "random_seed": settings.random_seed, "class_weight": None,
+                "oversampling": None, "models": {}}
     wt = training_weights(train, settings.band_weights)
     per_band = {} if wt is None else {
         str(b): float(w) for b, w in pd.Series(wt).groupby(train["stratum"].to_numpy()).first().items()}
@@ -124,7 +128,8 @@ def main() -> None:
         "logit": float(np.log(pi_p / (1 - pi_p))) if 0 < pi_p < 1 else None,
         "note": "pi_p must come from an adjudicated sample (R3); this is the validate fold's reweighted prevalence",
     }
-    count_bands = metrics_table(val, val["n_malicious"].to_numpy(dtype="float64")).get("per_band")
+    val_scores = {"count": val["n_malicious"].to_numpy(dtype="float64")}
+    count_bands = metrics_table(val, val_scores["count"]).get("per_band")
     lines = [f"train -- run {run.run_id}: train n={len(train)}, validate n={len(val)}",
              f"{'':11s}band weights on the fit: {settings.band_weights}"
              + "".join(f"  {b} x{w:.2f}" for b, w in per_band.items()),
@@ -138,8 +143,10 @@ def main() -> None:
                 model, loss, params = fitter(tr, va, columns)
                 joblib.dump({"model": model, "columns": columns, "impute": impute, "key": key, "params": params},
                             out_dir / f"{key}.joblib")
-                entry.update({"params": params, "validate_log_loss": loss,
-                              "validate_auc": metrics_table(va, raw_score(model, design(va, columns, impute=impute)))})
+                score = raw_score(model, design(va, columns, impute=impute))
+                entry.update({"params": params, "validate_log_loss": loss, "validate_auc": metrics_table(va, score)})
+                if va is val:
+                    val_scores[key] = score
             except Exception as exc:  # noqa: BLE001 -- a draft on tiny folds; the manifest says what failed
                 entry["failed"] = f"{type(exc).__name__}: {exc}"
         manifest["models"][key] = entry
@@ -149,6 +156,14 @@ def main() -> None:
             if "validate_log_loss" in entry else entry.get("skipped") or entry.get("failed", "")))
         if "validate_auc" in entry:
             lines.append(f"{'':11s}per band at T: {fmt_bands(auc.get('per_band'))}")
+    lines += ["", "by label gap -- days from the scoring moment to the label scan; AUC on validate"]
+    if {"band_t", "horizon_days"} <= set(train.columns) & set(val.columns):
+        manifest["validate_by_gap"] = {"bucket_starts_days": list(GAP_EDGES_DAYS),
+                                       "per_band": by_gap(train, val, val_scores)}
+        lines += fmt_by_gap(manifest["validate_by_gap"]["per_band"])
+    else:
+        manifest["validate_by_gap"] = None
+        lines.append("  no table: the folds carry no band at T or no label gap")
     lines += ["", f"provisional intercept shift logit(pi_p) = {manifest['intercept_shift_provisional']['logit']}"]
     (out_dir / "models.manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
     print("\n".join(lines))

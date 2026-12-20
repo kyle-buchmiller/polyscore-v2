@@ -86,7 +86,7 @@ def band_lines(on_both: dict, on_val: dict) -> tuple[list[str], dict]:
 
     The baselines are not fitted, so the reading uses train + validate, the largest frame
     this stage may see; the validate column is the frame the models are compared on in 07,
-    and a family-grouped fold of a few hundred rows can sit far from the larger number."""
+    and a fold of a few hundred rows can sit far from the larger number."""
     per_band = on_both["3_engine_count"].get("per_band")
     if not per_band:
         return ["  no band_t column in the splits: re-run 05 on labels written under 0016"], {}

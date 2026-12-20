@@ -269,8 +269,8 @@ the design π. Outputs: `data/base/forced_forced-a.parquet` (+ assertions),
 run as `draw.v1.parquet`.
 
 **Stages 04 to 08 on `forced-a`, 2026-11-10.** 18 engines, 53 new-encoding and 18
-old-encoding columns, no static block. The temporal split (SS5: 60/15/25 by scoring moment,
-a 30-day gap, family groups cut whole) has **no test fold**: the window is one month, so
+old-encoding columns, no static block. The temporal split of estimand version 8 (SS5:
+60/15/25 by scoring moment, a 30-day gap, family groups cut whole) has **no test fold**: the window is one month, so
 `test_not_before` falls after its end, 1,671 trainable rows sit in the gap, and train is
 3,430 with validate 617; only the random grouped split, the optimistic one, has a test fold
 (1,012). **Baseline 3, the malicious-engine count at T, scores 0.999 AUC on validate**
@@ -806,8 +806,9 @@ trainable rows are 4,159 programs, 3,738 of them single files, and the ten large
 (b) 0.840 and (c) 0.874, gaps +0.156 and +0.190. One row per program, 1,705 contested rows:
 count 0.642, (b) 0.747, (c) 0.823, gaps +0.105 and +0.181. Bootstrap by program: (b)
 +0.157, 95% interval +0.088 to +0.191; (c) +0.194, +0.161 to +0.230. **The lead does not
-come from copies split across folds.** The temporal split still groups by 0011's stand-in
-key and leaves 41% of the contested validate rows with a twin program in train.
+come from copies split across folds.** The temporal split of estimand version 8 groups by
+0011's stand-in key and leaves 41% of the contested validate rows with a twin program in
+train.
 
 **Run `forced-c`, 2026-11-19 and 2026-11-20: `forced-b` topped up under the byte rule.**
 `bytes` examined 27,293 frame files: `forced-b`'s 9,002, the 12,834 the index rule had

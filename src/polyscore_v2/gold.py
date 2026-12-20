@@ -15,6 +15,7 @@ import pandas as pd
 
 from polyscore_v2.labels import Grade, Label
 from polyscore_v2.metrics import auc
+from polyscore_v2.splits import joined
 
 #: The four verdicts, in the order the reports print them.
 VERDICTS = tuple(str(v) for v in (Label.MALICIOUS, Label.UNWANTED, Label.UNDECIDABLE, Label.BENIGN))
@@ -154,6 +155,15 @@ def shares(values: np.ndarray, weights: np.ndarray, of: Sequence[str] = VERDICTS
     values, weights = np.asarray(values), np.asarray(weights, dtype="float64")
     total = weights.sum()
     return {v: float(weights[values == v].sum() / total) if total > 0 else float("nan") for v in of}
+
+
+def with_family(program: pd.Series, family: pd.Series, gold_rows: np.ndarray) -> np.ndarray:
+    """Fold groups that keep a gold file's family out of its training folds as well: the programs,
+    joined through each family string a gold row carries. A string no gold row carries joins
+    nothing, so a row that shares none keeps its program."""
+    named = family.where(family.notna() & (family != ""))
+    carried = set(named.iloc[gold_rows].dropna())
+    return joined([program, named.where(named.isin(carried))])
 
 
 def resamples(strata: np.ndarray, clusters: np.ndarray, n: int, rng: np.random.Generator, *,

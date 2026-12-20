@@ -35,6 +35,7 @@ GOLD_FLAGS      ?=
 # GOLD_IMPORT_FLAGS=--verdicts <table> --signed-off "<who>, <date>" [--content <table>] for the gold import
 GOLD_IMPORT_FLAGS ?=
 # GOLD_READ_FLAGS=--programs <parquet of sha256, program> for the gold reading; --bytes names 00b's bytes.jsonl
+# or 00d's frame.parquet; --slice <run> reads that run's slice; --hold-family holds a gold file's family out
 GOLD_READ_FLAGS ?=
 # CALIBRATE_FLAGS=--provisional until grade-3 labels exist
 CALIBRATE_FLAGS ?= --provisional
@@ -162,7 +163,7 @@ gold-import:  ## step 6c: the adjudicator's closed verdict table as grade-3 rows
 features:  ## step 7: build the feature matrix (and the control sample's)
 	$(PY) pipeline/04_features.py $(OVERWRITE)
 
-split:  ## step 8: temporal + family-grouped split, plus the random variant
+split:  ## step 8: temporal split with each row's family marked, plus the random variant
 	$(PY) pipeline/05_split.py $(OVERWRITE)
 
 baselines:  ## step 9: the four baselines and the probes (BASELINES_FLAGS=--no-gate to report a failed gate instead of exiting 2)

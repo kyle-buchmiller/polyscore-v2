@@ -49,7 +49,7 @@ types and will not silently turn a hash into a number.
 | `06_baselines.py` | splits (not test) | `data/runs/<run_id>/reports/baselines.txt` (+ `.json`) | scikit-learn |
 | `07_train.py` | train + validate (+ random) | `data/runs/<run_id>/models/{a,b,c,b_random,b_verdicts}.joblib`, `models.manifest.json` | scikit-learn, lightgbm |
 | `07b_noise_band.py` | features + labels (minus the test fold's rows) + 07's parameters | `data/runs/<run_id>/reports/noise_band.txt` (+ `.json`) | scikit-learn, lightgbm |
-| `07c_gold.py` | the gold draw + its verdicts, features + labels, 07's parameters (+ a program table, 00b's `bytes.jsonl`) | `data/runs/<run_id>/reports/gold.txt` (+ `.json`), `gold_scores.parquet`, `gold_access.log` | scikit-learn, lightgbm |
+| `07c_gold.py` | the gold draw + its verdicts, features + labels, 07's parameters (+ a program table, 00b's `bytes.jsonl` or 00d's `frame.parquet`) | `data/runs/<run_id>/reports/gold.txt` (+ `.json`), `gold_scores.parquet`; `gold_access.log` of the run the slice was drawn from | scikit-learn, lightgbm |
 | `08_calibrate.py` | validate + models | `data/runs/<run_id>/models/calibrator_<key>.joblib`, `combiner.json`, `calibration.manifest.json` | scikit-learn |
 | `09_evaluate.py` | models + calibrators + combiner + **test** | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log` | scikit-learn, matplotlib |
 
@@ -326,12 +326,22 @@ and static-metadata block is stage 03d's `static_block.parquet`, given as
 **The as-of rule is enforced here**, mechanically — every field carries a timestamp and
 the builder refuses anything stamped later than the scoring moment.
 
-**05 · split.** Sort by time, cut at the estimand's percentages, enforce the horizon
-gap, and ensure no family cluster straddles a boundary. Also write the random-split
-variant, clearly named as the optimistic one. Every fold carries 03's `band_t` and
-`provisional` columns, and the stage refuses a run where 03's band disagrees with 04's
-`m` on a trainable row: both come from the same T assertions, so a disagreement means
-the two stages read different bases.
+**05 · split.** Cut by scoring moment alone at the estimand's percentages, and enforce
+the horizon gap: a test row inside the horizon after the last train row is dropped.
+Validate begins at the scoring moment of the first row past the train fraction and test
+at the first past both, so rows that share a moment share a fold. A family may sit in more
+than one fold (§5, [`0019`](../decisions/0019-the-split-is-by-date-alone.md)), so every
+row carries `family_in_train`: true when its family group has a row in the train fold. A
+row with no family is its own group, and outside the train fold it is false. The manifest
+holds the two cuts, the rows of validate and of test whose family is not in train, and the
+test fold's count of them per band at T. It also holds `split_id`, a hash over every row's
+`sha256` and the fold it was dealt in both splits: 07 and 08 copy it into their manifests,
+and 09 compares the three, so a model is never read on the test fold of a split it was not
+fitted on. The stage refuses a row with no scoring moment. Also write the random-split
+variant, clearly named as the optimistic one; its files carry no `family_in_train`. Every fold carries 03's
+`band_t` and `provisional` columns, and the stage refuses a run where 03's band disagrees
+with 04's `m` on a trainable row: both come from the same T assertions, so a disagreement
+means the two stages read different bases.
 
 Note: **The forced validation tranche is not a split of the training draw.** It is drawn
 separately, blind to rescan history, and labelled by forced rescan — so it is the one
@@ -353,10 +363,11 @@ the labels are a tautology, and it costs no model at all. **Read per band at T**
 each band's n, positives and the AUC of baselines 3, 3b and 4, the pooled table comes
 after it and is quoted nowhere. The baselines are not fitted, so the §8 reading uses
 **train + validate**, the largest frame the stage may see; the validate-only number is
-printed beside it because that is the frame 07 compares the models on, and a
-family-grouped fold of a few hundred rows can sit far from the larger number (measured
-on `forced-a`: the contested band's count reads 0.577 on 3,480 train + validate rows and
-0.362 on validate's 751, where three families hold more than half the rows). The verdict
+printed beside it because that is the frame 07 compares the models on, and a fold of a
+few hundred rows can sit far from the larger number (measured on `forced-a`, split by
+family under estimand version 8: the contested band's count reads 0.577 on 3,480 train +
+validate rows and 0.362 on validate's 751, where three families hold more than half the
+rows). The verdict
 is per gated band — `clean`, `contested`, `leaning_malicious`; `consensus_malicious` is
 reported, not gated — and the contested band decides.
 
@@ -388,13 +399,21 @@ only check for that.
 one-column encoding, (b) the same model on the *new* two-column encoding, (c)
 gradient-boosted trees on the new encoding. Tune on validate only, against log loss or
 Brier — never a threshold metric like F1. Two more fits ride along for the measurements
-that need them: `(b_random)`, (b) on the random split, which 09 prices memorisation
+that need them: `(b_random)`, (b) on the random split, which 09 reads the temporal split
 against, and `(b_verdicts)`, (b) without the coverage features (`features.coverage_columns`),
 the model §8 quotes in a band 06's coverage probe held out. The logistic fits
 standardise their inputs: the bid columns sit near 10^15 NCT base units beside 0/1
 indicators, and an unscaled L2 fit over them collapses every coefficient toward zero
 (measured on `forced-a`: a coefficient norm of 3 × 10^-15, the model a constant with a
 residual ranking). Every validate AUC is printed per band at T beside the count at T.
+**Validate is read by label gap as well.** The gap is the days from the scoring moment to
+the label scan, in buckets that begin at 0, 90, 180, 365 and 730 days. Per band at T and
+bucket, the report and the manifest give the rows and the malicious share of the train and
+validate folds, and the validate AUC of the count and of each model fitted on the temporal
+split (`metrics.by_gap`). A cohort that keeps every gap
+([13](./13-rescan-pool.md#Deviations)) shows there whether the label moves with the gap, and
+whether a model's lead over the count does. A split whose folds carry no `band_t` or no
+`horizon_days` gets no table, and the report says so.
 The fits are `modelling.fit_b` and `modelling.fit_c`, the ones 07b and 07c refit with. A
 cohort that kept every file can be fitted with the §9 band shares as weights
 (`POLYSCORE_BAND_WEIGHTS`, [13](./13-rescan-pool.md#The-cohort)); selection on validate is
@@ -467,8 +486,10 @@ slice and reweighted by `1/π` with the draw's recorded `pi_overall`:
 The folds keep a **program** whole, so no gold file is scored by a model that trained on a
 copy of it. Files are one program when they share the program key the run was given
 (`--programs`, a table of `sha256` and `program`), the byte reader's header build id (00b's
-`bytes.jsonl`), or, among the gold files, the adjudicator's group. The family string is not
-in that union: joined to the other keys it chains half the cohort into one group.
+`bytes.jsonl`, or 00d's `frame.parquet` for a pool run), or, among the gold files, the
+adjudicator's group. The family string is not in that union: joined to the other keys it
+chains half the cohort into one group. A row of the program table that the run does not
+hold still joins the rows it shares a key with.
 
 Error bars are 95% percentile intervals over 2,000 bootstrap resamples, drawn two ways:
 files resampled within their group, which speaks for the files of this window, and whole
@@ -487,9 +508,31 @@ Four side readings are fixed with the stage and decide nothing: the files that c
 start labelled by their content (`label_by_content`), `unwanted` counted with `benign`,
 `unwanted` counted with `malicious`, and `malicious` against `unwanted` alone.
 
-Every run appends a line to `reports/gold_access.log`, and the report prints the count
-once it passes two. `gold_scores.parquet` holds one row per gold file, with its group,
-verdict, program, weight and scores, so that every number of the report can be recomputed.
+Every reading appends a line to `reports/gold_access.log` of the run the slice was drawn
+from, once its inputs have passed every check and before the first refit. A run that stops
+on its inputs reads nothing and is not counted. The report prints the count once it passes
+two. `gold_scores.parquet` holds one row per
+gold file, with its group, verdict, program, weight and scores, so that every number of the
+report can be recomputed.
+
+Two side runs, dated 2026-12-16, decide nothing. Each writes its three files beside the
+reading, as `gold_<slice>`, `gold_family` or `gold_<slice>_family` in place of `gold`, and
+never over it.
+
+- **`--slice <run>`** reads another run's slice with the refits of the run at hand: a wider
+  run that holds the slice's files, read against verdicts it has none of. Only the third
+  number is printed, because the first two belong to the slice and its draw. The stage stops
+  when a gold file stands at another scoring moment in the run at hand: the draw's weights
+  and band speak for the file as it stood at the draw's. Header build ids are read from
+  every file `--bytes` names, and two files that give one file two ids stop the stage. The
+  look is logged with the slice, so one log counts every look at a set of verdicts.
+- **`--hold-family`** also keeps out of a gold file's training folds every row that shares
+  its family string at T. The program union is unchanged and still defines a program for
+  the intervals. Only the fold groups grow: programs are joined through the strings the gold
+  files carry, and through no other string. It shows how much of a number rests on copies
+  the program keys do not recognise. Larger groups deal every fold anew, so a difference
+  from the reading means something only beyond the spread over the repeats, which both
+  reports print.
 
 **08 · calibrate.** Fit two artefacts on **held-out** data — and on the **§1 subset of
 it**, reweighted by `1/π_i`, never the full training frame. Stage 01 drew broadly per §10;
@@ -510,10 +553,20 @@ Until grade-3 labels exist the combiner cannot be fitted; per decision 0005 its
 coefficients are expert-set **in log-odds** and the score carries
 `calibration: provisional`.
 
+The stage stops when 07's manifest names another `split_id` than the split holds: a
+calibrator fitted on a validate fold the models trained on would look better than it is.
+Its own manifest records the id.
+
 **09 · evaluate.** Load the frozen models *and* the frozen calibrator and combiner, score
 the test split, print the primary metric beside all four baselines — per band at T first
 (§6), the pooled number after — and draw the reliability diagram with bootstrap
-confidence bands. **Fits nothing.** The width of the confidence bands is the finding.
+confidence bands. **The test fold is read twice** (§5): every model and baseline on every
+row, then on the rows whose `family_in_train` is false, per band at T, the second printed
+under the first. One opening gives both readings. `(b_random)` is read on the random
+split's own test file and gets no second reading. The stage exits before it opens the fold
+when the split carries no `family_in_train` column or no `split_id`, or when 07's or 08's
+manifest names another `split_id`. **Fits nothing.** The width of the confidence bands is
+the finding.
 
 ## Running
 

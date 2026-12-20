@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
-"""Stage 05 — temporal and family-grouped split
+"""Stage 05 — temporal split
 
 Trainable rows only (labels.trainable: malicious / benign); the rate-only rows are
-counted and left out. Sort by scoring moment, cut at the estimand SS5 fractions, enforce
-the horizon gap between the end of train and the start of test, and let no family group
-straddle a boundary -- groups are ordered by their earliest row and cut whole.
+counted and left out. Cut by scoring moment alone at the estimand SS5 fractions, and
+enforce the horizon gap between the end of train and the start of test.
 
-The group is PROVISIONAL (decisions/0011): the modal family string from the T scan,
-standing in for a TLSH cluster; rows with no family are their own group.
+A family may sit on both sides of a cut (decisions/0019), so every row carries
+`family_in_train`: whether its family group has a row in the train fold. Stage 09 reads the
+test fold twice, on every row and on the rows whose family is not in train. The group is
+PROVISIONAL (decisions/0011): the modal family string from the T scan, standing in for a
+TLSH cluster; rows with no family are their own group.
 
-Also writes the naive random split, named optimistic. The gap between the two is the
-pilot's single most valuable number. Nothing is rebalanced here: the SS9 draw already
-supplied balance, and 1/pi travels with every row so validate and test keep natural
-prevalence.
+Also writes the naive random split, named optimistic. Nothing is rebalanced here: the SS9
+draw already supplied balance, and 1/pi travels with every row so validate and test keep
+natural prevalence.
+
+The manifest's `split_id` names the folds as dealt; 07 and 08 copy it and 09 compares the
+three, so no model is read on the test fold of a split it was not fitted on.
 
 Reads : data/runs/<run_id>/features.parquet + labels.parquet
 Writes: data/runs/<run_id>/splits/{train,validate,test}.parquet (+ *_random.parquet) + splits.manifest.json
@@ -30,11 +34,11 @@ import pandas as pd
 
 from polyscore_v2.config import settings
 from polyscore_v2.io import read_snapshot
-from polyscore_v2.labels import band_at_t, is_positive
+from polyscore_v2.labels import BANDS_AT_T, band_at_t, is_positive
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.runs import load_run, read_manifest
-from polyscore_v2.splits import (FOLDS, grouping_key, horizon_gap, prevalence, random_split,
-                                 straddling_groups, temporal_grouped)
+from polyscore_v2.splits import (FOLDS, family_in_train, grouping_key, horizon_gap, prevalence,
+                                 random_split, split_id, temporal)
 
 log = configure()
 
@@ -66,19 +70,26 @@ def main() -> None:
     df["scoring_moment"] = pd.to_datetime(df["scoring_moment"])
     df["group"] = grouping_key(df)
 
-    df["fold"] = temporal_grouped(df, train_frac=settings.train_frac, validate_frac=settings.validate_frac)
+    df["fold"], validate_from, test_from = temporal(df, train_frac=settings.train_frac,
+                                                    validate_frac=settings.validate_frac)
     in_gap, train_end, gap_start = horizon_gap(df, df["fold"], horizon_days=settings.horizon_days)
     dropped = df[in_gap]
     df = df[~in_gap]
-    straddle = straddling_groups(df, df["fold"])
-    if straddle:
-        raise SystemExit(f"{straddle} family groups straddle a fold boundary")
+    df["family_in_train"] = family_in_train(df, df["fold"])
     df["fold_random"] = random_split(df, seed=settings.random_seed, train_frac=settings.train_frac,
                                      validate_frac=settings.validate_frac)
+    unseen = df[~df["family_in_train"]]
+    test = df[df["fold"] == "test"]
+    test_by_band = {b: {"n": int(m.sum()), "family_not_in_train": int((m & ~test["family_in_train"]).sum()),
+                        "of_which_no_family": int((m & (test["group"] == test["sha256"])).sum())}
+                    for b, m in ((b, test["band_t"] == b) for b in BANDS_AT_T) if m.any()}
 
     manifest = {"stage": "05_split", "run_id": run.run_id, "written_at": dt.datetime.now(dt.UTC).isoformat(),
                 "fractions": {"train": settings.train_frac, "validate": settings.validate_frac,
                               "test": round(1 - settings.train_frac - settings.validate_frac, 4)},
+                "rule": "by scoring moment alone; a family may sit in more than one fold (decisions/0019)",
+                "split_id": split_id(df),
+                "validate_from": str(validate_from), "test_from": str(test_from),
                 "horizon_gap_days": settings.horizon_days, "train_end": str(train_end), "test_not_before": str(gap_start),
                 "dropped_in_gap": int(len(dropped)), "excluded_rate_only": int(len(excluded)),
                 "excluded_by_label": excluded["label"].value_counts().to_dict(),
@@ -87,6 +98,9 @@ def main() -> None:
                 "provisional_negatives": {f: int(df.loc[df["fold"] == f, "provisional"].sum())
                                           for f in FOLDS},
                 "folds": {f: prevalence(df[df["fold"] == f]) for f in FOLDS},
+                "family_not_in_train": {f: prevalence(unseen[unseen["fold"] == f])
+                                        for f in ("validate", "test")},
+                "test_by_band": test_by_band,
                 "folds_random": {f: prevalence(df[df["fold_random"] == f]) for f in FOLDS},
                 "feature_groups": fm.get("groups"), "random_seed": settings.random_seed}
     total = sum(manifest["folds"][f]["n"] for f in FOLDS) + len(dropped) + len(excluded)
@@ -94,10 +108,13 @@ def main() -> None:
         raise SystemExit(f"{total} rows accounted for out of {len(features)}")
     for f in FOLDS:
         df[df["fold"] == f].drop(columns=["fold", "fold_random"]).to_parquet(out_dir / f"{f}.parquet", index=False)
-        df[df["fold_random"] == f].drop(columns=["fold", "fold_random"]).to_parquet(out_dir / f"{f}_random.parquet", index=False)
+        # `family_in_train` speaks of the temporal train fold, so the random files do not carry it
+        df[df["fold_random"] == f].drop(columns=["fold", "fold_random", "family_in_train"]).to_parquet(
+            out_dir / f"{f}_random.parquet", index=False)
     (out_dir / "splits.manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
-    print(json.dumps({k: manifest[k] for k in ("folds", "folds_random", "groups", "dropped_in_gap", "excluded_by_label",
-                                                 "train_end", "test_not_before")}, indent=2, default=str))
+    shown = ("folds", "family_not_in_train", "test_by_band", "folds_random", "groups", "dropped_in_gap",
+             "excluded_by_label", "validate_from", "test_from", "train_end", "test_not_before")
+    print(json.dumps({k: manifest[k] for k in shown}, indent=2, default=str))
     log.info("splits written", extra={"dir": str(out_dir), **{f: manifest["folds"][f]["n"] for f in FOLDS}})
 
 

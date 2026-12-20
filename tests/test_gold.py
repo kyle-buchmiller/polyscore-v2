@@ -25,6 +25,7 @@ from polyscore_v2.gold import (
     resamples,
     shares,
     verdict_rows,
+    with_family,
 )
 from polyscore_v2.labels import Grade, Label
 
@@ -267,6 +268,19 @@ def test_a_program_resample_takes_whole_clusters():
     assert len(sizes) > 1      # three clusters are drawn each time, so the row count moves
     with pytest.raises(ValueError):
         next(resamples(np.zeros(6), clusters, 1, np.random.default_rng(0), by="row"))
+
+
+def test_the_family_hold_out_joins_through_the_strings_a_gold_row_carries_and_no_other():
+    program = pd.Series([0, 0, 1, 2, 3, 4, 5])
+    family = pd.Series(["x", None, "x", "y", "y", "", "z"])
+    groups = with_family(program, family, np.array([0]))        # the gold row: program 0, family x
+    assert groups[0] == groups[1] == groups[2]                  # its program, and the program that shares x
+    assert len({groups[0], *groups[3:]}) == 5                   # y names two programs and joins neither
+
+
+def test_a_gold_row_with_no_family_string_holds_out_its_program_alone():
+    groups = with_family(pd.Series([0, 0, 1, 2]), pd.Series([None, "x", "x", ""]), np.array([0]))
+    assert groups[0] == groups[1] and len(set(groups)) == 3     # x is its neighbour's string, not its own
 
 
 def test_an_interval_ignores_resamples_that_gave_no_number():

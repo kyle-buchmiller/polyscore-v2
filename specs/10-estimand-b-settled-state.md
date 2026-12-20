@@ -116,8 +116,9 @@ criterion is set correctly.** Run A first.
 
 ## §B5 · Split policy — differs, and this is B's main prize
 
-Forward in time and family-grouped, as in A — but over years rather than weeks, which makes
-a genuinely informative split possible:
+Forward in time by date alone, with the test fold read a second time on the families not in
+train, as in A — but over years rather than weeks, which makes a genuinely informative split
+possible:
 
 - **Train on an era, test on a later era.** This measures temporal generalization directly,
   which is the deployment question and which A structurally cannot ask.

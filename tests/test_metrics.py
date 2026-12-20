@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from polyscore_v2.metrics import auc, metrics_table, prob_metrics
+from polyscore_v2.metrics import auc, by_gap, fmt_by_gap, gap_bucket, metrics_table, prob_metrics
 
 
 def test_auc_is_nan_with_one_class_and_exact_when_separable():
@@ -42,3 +42,32 @@ def test_prob_metrics_reports_the_base_rate_it_must_beat():
     assert m["prevalence_reweighted"] == 0.25
     assert m["brier"] == pytest.approx(m["brier_base_rate"])      # predicting the base rate IS the base-rate Brier
     assert m["brier_base_rate"] == pytest.approx(0.25 * 0.75)
+
+
+def test_gap_buckets_begin_at_their_edges():
+    days = pd.Series([30.0, 89.9, 90.0, 179.9, 180.0, 364.9, 365.0, 729.9, 730.0, 1434.0, np.nan])
+    assert gap_bucket(days).tolist()[:10] == ["0-89", "0-89", "90-179", "90-179", "180-364", "180-364",
+                                              "365-729", "365-729", "730+", "730+"]
+    assert pd.isna(gap_bucket(days).iloc[10])                      # no gap, no bucket
+
+
+def test_by_gap_counts_both_folds_and_scores_validate_only():
+    train = pd.DataFrame({"band_t": ["contested"] * 4 + ["clean"] * 2,
+                          "horizon_days": [40, 100, 400, 800, 35, 36], "y": [0, 1, 1, 1, 0, 0]})
+    val = pd.DataFrame({"band_t": ["contested"] * 6, "horizon_days": [40, 45, 50, 55, 200, 210],
+                        "y": [0, 1, 0, 1, 1, 1]})
+    scores = {"count": np.array([1.0, 2, 1, 3, 5, 5]), "b": np.array([0.9, 0.1, 0.8, 0.2, 0.5, 0.5])}
+    table = by_gap(train, val, scores)
+    assert list(table) == ["clean", "contested"]                     # band order
+    assert list(table["contested"]) == ["0-89", "90-179", "180-364", "365-729", "730+"]
+    short = table["contested"]["0-89"]
+    assert short["train"] == {"n": 1, "positives": 0} and short["validate"] == {"n": 4, "positives": 2}
+    assert short["auc"] == {"count": 1.0, "b": 0.0}
+    assert math.isnan(table["contested"]["180-364"]["auc"]["b"])     # one class in the bucket
+    assert table["clean"]["0-89"]["validate"]["n"] == 0 and math.isnan(table["clean"]["0-89"]["auc"]["count"])
+    lines = fmt_by_gap(table)
+    assert len(lines) == 1 + 6 and lines[0].split()[-2:] == ["count", "b"]
+    assert lines[1].split() == ["clean", "0-89", "2", "0.0", "0", "n/a", "n/a", "n/a"]   # an empty fold
+    assert lines[2].split() == ["contested", "0-89", "1", "0.0", "4", "50.0", "1.000", "0.000"]
+    assert lines[3].split()[0] == "90-179"                          # a band is named on its first row
+    assert fmt_by_gap({}) == ["  no rows"]
