@@ -405,7 +405,9 @@ the model §8 quotes in a band 06's coverage probe held out. The logistic fits
 standardise their inputs: the bid columns sit near 10^15 NCT base units beside 0/1
 indicators, and an unscaled L2 fit over them collapses every coefficient toward zero
 (measured on `forced-a`: a coefficient norm of 3 × 10^-15, the model a constant with a
-residual ranking). Every validate AUC is printed per band at T beside the count at T.
+residual ranking). The trees read `sg_verified` one way only: with every other column
+equal, a file whose signature is valid never scores above the same file without one
+(`modelling.MONOTONE`, [`0021`](../decisions/0021-signature-and-static-metadata-are-model-inputs.md)). Every validate AUC is printed per band at T beside the count at T.
 **Validate is read by label gap as well.** The gap is the days from the scoring moment to
 the label scan, in buckets that begin at 0, 90, 180, 365 and 730 days. Per band at T and
 bucket, the report and the manifest give the rows and the malicious share of the train and

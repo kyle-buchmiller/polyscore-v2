@@ -18,6 +18,10 @@ REFIT = ("b", "c")
 #: What a fit may be weighted by. see specs/13-rescan-pool.md § The cohort
 BAND_WEIGHTS = ("none", "design")
 
+#: Columns the trees read one way only: at -1 the score never rises as the column does.
+#: see specs/04-pipeline.md § Stage contracts
+MONOTONE = {"sg_verified": -1}
+
 
 def design(df: pd.DataFrame, columns: list[str], *, impute: bool) -> pd.DataFrame:
     """The feature matrix for a model. Refuses bookkeeping and forbidden columns by name.
@@ -76,6 +80,8 @@ def fit_c(train: pd.DataFrame, columns: list[str], params: dict, seed: int,
           weights: np.ndarray | None = None):
     import lightgbm as lgb
     p = {**params, "random_state": seed}
+    if any(c in MONOTONE for c in columns):
+        p["monotone_constraints"] = [MONOTONE.get(c, 0) for c in columns]
     return lgb.LGBMClassifier(**p).fit(design(train, columns, impute=False), train["y"].to_numpy(),
                                        sample_weight=weights)
 

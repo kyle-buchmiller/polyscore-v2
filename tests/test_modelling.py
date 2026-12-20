@@ -71,3 +71,20 @@ def test_the_trees_and_the_out_of_fold_refits_take_the_weights():
     assert set(fold) == {0, 1, 2}
     for model in ("b", "c"):
         assert np.isfinite(weighted[model]).all() and not np.allclose(weighted[model], plain[model])
+
+
+def test_a_valid_signature_never_raises_the_tree_score():
+    rng = np.random.default_rng(3)
+    signed = (rng.random(600) < 0.5).astype(float)
+    x1 = rng.normal(size=600)
+    # the data says a valid signature goes with malicious; the lock keeps the trees from learning it
+    y = ((x1 > 0) | (signed == 1)).astype(int)
+    df = pd.DataFrame({"x1": x1, "sg_verified": signed, "x2": signed, "y": y})
+
+    def lift(columns: list[str]) -> np.ndarray:
+        model = fit_c(df, columns, TREES, 1)
+        on, off = (design(df.assign(**{columns[1]: v}), columns, impute=False) for v in (1.0, 0.0))
+        return raw_score(model, on) - raw_score(model, off)
+
+    assert lift(["x1", "sg_verified"]).max() <= 1e-9
+    assert lift(["x1", "x2"]).max() > 0.05      # the same column under another name is learned freely

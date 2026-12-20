@@ -51,7 +51,7 @@ that was not drawn at random, and the rule for which hard files are detonated is
 
 - Stage 04's matrix gains 157 columns when the block is given; a run without it is unchanged.
 - A valid signature should only lower a score. A monotone constraint on `sg_verified` cost
-  nothing in the test (−0.000 [−0.002, +0.001]) and is not yet in `modelling.fit_c`.
+  nothing in the test (−0.000 [−0.002, +0.001]), and `modelling.fit_c` applies it.
 - A pool beyond the files already read needs the signature read extended first. Rows
   without a read keep nulls.
 - A signal inside the model is no longer an independent term for the combiner, which must
