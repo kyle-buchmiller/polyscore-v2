@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from polyscore_v2.splits import (family_in_train, grouping_key, horizon_gap, joined, prevalence,
-                                 random_split, split_id, temporal)
+from polyscore_v2.splits import (family_in, family_in_train, grouping_key, horizon_gap, joined, prevalence,
+                                 random_split, refit_rows, split_id, temporal)
 
 
 def frame():
@@ -123,3 +123,34 @@ def test_rows_that_share_any_key_are_one_group_and_a_missing_key_joins_nothing()
     assert len({groups[0], groups[3], groups[4], groups[5]}) == 4
     assert len(joined([pd.Series([None, None, None])])) == 3
     assert len(set(joined([pd.Series([np.nan, np.nan])]))) == 2
+
+
+def test_the_refit_rows_are_train_and_the_validate_rows_a_horizon_before_the_test_fold():
+    df = frame()                                                # validate is days 20 and 21, test 60 and 61
+    fold, _, _ = temporal(df, train_frac=0.6, validate_frac=0.15)
+    rows, until = refit_rows(df, fold, horizon_days=30)
+    assert until == dt.datetime(2026, 1, 31)                    # 30 days before the first test row
+    assert rows[fold != "test"].all() and not rows[fold == "test"].any()
+    rows, until = refit_rows(df, fold, horizon_days=40)         # the cut falls on the first validate row
+    assert until == dt.datetime(2026, 1, 21)
+    assert rows[df["sha256"] == "fam-c-0"].all() and not rows[df["sha256"] == "fam-c-1"].any()
+    assert rows[fold == "train"].all()                          # the train fold is never trimmed
+
+
+def test_with_no_test_fold_every_validate_row_is_a_refit_row():
+    df = frame()
+    fold, _, test_from = temporal(df, train_frac=0.9, validate_frac=0.1)
+    rows, until = refit_rows(df, fold, horizon_days=30)
+    assert pd.isna(test_from) and pd.isna(until) and rows.all()
+
+
+def test_a_family_first_seen_in_validate_is_in_the_refit_and_not_in_train():
+    df = frame()
+    df.loc[df["sha256"] == "fam-d-0", "group"] = "fam-c"        # a test file of the validate family
+    fold, _, _ = temporal(df, train_frac=0.6, validate_frac=0.15)
+    rows, _ = refit_rows(df, fold, horizon_days=30)
+    late = df["sha256"] == "fam-d-0"
+    assert not family_in_train(df, fold)[late].any() and family_in(df, rows)[late].all()
+    assert not family_in(df, rows)[df["sha256"] == "fam-d-1"].any()   # its family is in neither
+    rows, _ = refit_rows(df, fold, horizon_days=41)             # no validate row is early enough now
+    assert not family_in(df, rows)[late].any()

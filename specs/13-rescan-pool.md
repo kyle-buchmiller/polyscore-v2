@@ -250,11 +250,57 @@ with families held out.
   better.** The validate rows are the files first scanned from late November 2025 to early
   April 2026. Out of fold, from models that saw those months but not the row's family, the
   same rows read 0.777 in the contested band, 0.909 in the clean band and 0.801 in the
-  leaning-malicious band. A model fitted through the validate window has not been built,
-  and the test fold begins where the window ends.
+  leaning-malicious band. The refit of stage 07d is the model fitted through that window
+  (below), and the test fold begins where the window ends.
 - **Validate chose the settings.** The tree search read it at about eighty settings, so the
   validate rows are a little flattering. The test fold gives the unbiased number.
 - **These are not checked answers.** Every number here grades the models against the
   movement rule with the sandbox raise
   ([0023](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md)). The gold
   slice's files are test rows of this run and are read with the test fold.
+
+**The refit, and the test read rehearsed, 2026-12-21.** The test fold is read on the trees
+fitted again through the validate window, a label horizon short of the fold
+([0025](../decisions/0025-the-test-fold-is-read-on-the-refit.md)). On `pool-e` the refit
+holds 910,794 files: the train fold and the 142,028 validate files first scanned up to
+2026-03-06. The 50,163 validate files after that are the gap rows. The refit never saw
+them, and they are the only files later than its last row that are read before the fold
+is opened.
+
+| AUC on the gap rows of `pool-e` | Rows | Count at T | (c) fitted on train | (c_refit) | Refit less tuned |
+|---|---|---|---|---|---|
+| Clean | 31,520 | 0.519 | 0.849 | 0.879 | +0.030 [+0.027, +0.033] |
+| Contested | 5,389 | 0.532 | 0.745 | 0.789 | +0.044 [+0.034, +0.055] |
+| Leaning malicious | 2,901 | 0.522 | 0.772 | 0.804 | +0.032 [+0.022, +0.042] |
+| Consensus malicious | 10,353 | 0.896 | 0.938 | 0.958 | +0.020 [+0.017, +0.024] |
+
+The refit leads in every band. The gap rows are one month of files, and on the rehearsal
+one month overstated the lead twofold in two bands and had the clean band's sign wrong, so
+this is read as a sign and not as a size. Stage 09's dry check passes on `pool-e`, and its
+test fold has not been read.
+
+The whole chain from the split on was first run on `pool-e-rehearsal`, which is `pool-e`
+cut off at the first moment of its test fold and split again by date: train to 2025-01-12,
+validate to 2025-10-16, and a test fold of 240,239 files that the real run trains and
+tunes on. Stage 07 chose 31 leaves by 1000 trees there, and the refit ends on 2025-09-16.
+
+| AUC on the rehearsal's test fold | Rows | Count at T | (c) fitted on train | (c_refit) | Refit less tuned | Refit with no gap |
+|---|---|---|---|---|---|---|
+| Clean | 150,971 | 0.517 | 0.834 | 0.840 | +0.006 [+0.004, +0.008] | 0.858 |
+| Contested | 19,395 | 0.545 | 0.635 | 0.660 | +0.025 [+0.020, +0.029] | 0.677 |
+| Leaning malicious | 10,995 | 0.563 | 0.692 | 0.733 | +0.041 [+0.035, +0.047] | 0.755 |
+| Consensus malicious | 58,878 | 0.908 | 0.937 | 0.940 | +0.003 [+0.002, +0.004] | 0.945 |
+
+- **Every stage ran and every check passed,** the dry check of stage 09 among them, and the
+  rehearsal's fold was opened once.
+- **The refit's lead fades with the months.** In the contested band it is 0.079 in the
+  fold's first calendar month, about 0.04 in each of the next three, and nothing from the
+  fifth on.
+- **The horizon gap costs about 0.02** in the clean, contested and leaning-malicious bands
+  on the rehearsal: the last column is the same trees fitted through all of validate.
+- **The probabilities hold across a change of mix.** The refit's calibrator was fitted on
+  rows 70.9% positive, scored out of fold, and read on a fold 30.0% positive. It predicted
+  0.310 on average where 0.300 was observed.
+- **The rehearsal flatters the refit.** The pool's change in 2025 falls inside its validate
+  window, its tuned model is nine months stale on the fold's first day where the real one
+  is four and a half, and its test fold is most of the fold that chose the settings.

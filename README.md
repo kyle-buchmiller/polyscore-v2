@@ -178,7 +178,9 @@ make baselines   # step 9 — the four baselines and the probes (BASELINES_FLAGS
 make gold-draw   # step 6b — the 200-file gold slice to adjudicate, drawn at random from the contested band
 make train       # step 10 — the three comparisons, tuned on validate
 make noise-band  # step 10b — the seed-reshuffle noise band, per band at T (NOISE_FLAGS=--repeats N --folds K)
+make refit       # step 10d — (b) and (c) fitted again through the validate window, at the tuned parameters
 make calibrate   # step 11 — the calibrator and combiner (CALIBRATE_FLAGS=--provisional until grade-3 labels)
+make evaluate-check  # step 12, dry — every check `evaluate` makes before it opens the test set; opens nothing
 make evaluate    # step 12 — open the test set, once; deliberately NOT part of `all`
 
 make all         # draw … calibrate: one run end to end from an existing base

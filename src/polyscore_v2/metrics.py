@@ -115,6 +115,69 @@ def fmt_by_gap(table: dict) -> list[str]:
     return lines
 
 
+def by_month(df: pd.DataFrame, scores: dict[str, np.ndarray], y_col: str = "y") -> dict:
+    """Per band at T and calendar month of the scoring moment: the rows, the positives and each
+    scorer's AUC. `scores` are aligned to the frame's rows. A month no row of the band falls in
+    is left out. see specs/04-pipeline.md § Stage contracts (09)"""
+    month = pd.to_datetime(df["scoring_moment"]).dt.strftime("%Y-%m").to_numpy()
+    y = df[y_col].to_numpy()
+    out: dict = {}
+    for band in BANDS_AT_T:
+        in_band = (df["band_t"] == band).to_numpy()
+        for name in sorted(set(month[in_band])):
+            m = in_band & (month == name)
+            out.setdefault(band, {})[name] = {"n": int(m.sum()), "positives": int(y[m].sum()),
+                                              "auc": {key: auc(y[m], s[m]) for key, s in scores.items()}}
+    return out
+
+
+def fmt_by_month(table: dict) -> list[str]:
+    """The by-month table as lines: a row per band and month, a column per scorer."""
+    if not table:
+        return ["  no rows"]
+    scorers = list(next(iter(next(iter(table.values())).values()))["auc"])
+    lines = [f"  {'band at T':20s}{'month':>8s} {'n':>8s} {'mal%':>5s}  "
+             + " ".join(f"{k:>10s}" for k in scorers)]
+    for band, months in table.items():
+        for i, (name, cell) in enumerate(months.items()):
+            share = f"{100 * cell['positives'] / cell['n']:5.1f}"
+            lines.append(f"  {band if i == 0 else '':20s}{name:>8s} {cell['n']:>8d} {share}  "
+                         + " ".join(f"{fmt(cell['auc'][k]):>10s}" for k in scorers))
+    return lines
+
+
+def paired_gap_by_band(df: pd.DataFrame, score: np.ndarray, other: np.ndarray, *, n_boot: int = 500,
+                       seed: int = 0, y_col: str = "y") -> dict:
+    """Per band at T: the AUC of `score` less that of `other` on the same rows, with a 95%
+    percentile interval over rows resampled within the band, both scorers on each resample.
+    A band with one class has no gap."""
+    rng = np.random.default_rng(seed)
+    y = df[y_col].to_numpy()
+    out: dict = {}
+    for band in [b for b in BANDS_AT_T if (df["band_t"] == b).any()]:
+        m = (df["band_t"] == band).to_numpy()
+        yb, a, b = y[m], score[m], other[m]
+        entry = {"n": int(m.sum()), "positives": int(yb.sum()), "gap": auc(yb, a) - auc(yb, b),
+                 "low": math.nan, "high": math.nan}
+        if not math.isnan(entry["gap"]):
+            draws = []
+            for _ in range(n_boot):
+                i = rng.integers(0, len(yb), len(yb))
+                draws.append(auc(yb[i], a[i]) - auc(yb[i], b[i]))
+            entry["low"], entry["high"] = (float(q) for q in np.nanquantile(draws, [0.025, 0.975]))
+        out[band] = entry
+    return out
+
+
+def fmt_gaps(per_band: dict) -> str:
+    """One line of per-band gaps: `contested +0.021 [+0.012, +0.030] (n=912)`, in band order."""
+    def cell(v: dict) -> str:
+        if math.isnan(v["gap"]):
+            return "n/a"
+        return f"{v['gap']:+.3f} [{v['low']:+.3f}, {v['high']:+.3f}]"
+    return ", ".join(f"{b} {cell(v)} (n={v['n']})" for b, v in per_band.items())
+
+
 def prob_metrics(df: pd.DataFrame, prob: np.ndarray, y_col: str = "y") -> dict:
     """Brier and log loss, reweighted, beside the base-rate Brier they must beat."""
     y = df[y_col].to_numpy(); w = (1.0 / df["pi"]).to_numpy()

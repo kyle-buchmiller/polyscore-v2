@@ -1,6 +1,6 @@
 .PHONY: help setup lock lint test clean \
         slice force-static force-bytes force-draw force-submit force-collect inject-draw inject-confirm inject-collect pool \
-        pe-gate survey base extract compose compose-run draw label gold-draw gold-import features split baselines train noise-band gold calibrate evaluate \
+        pe-gate survey base extract compose compose-run draw label gold-draw gold-import features split baselines train noise-band gold refit calibrate evaluate evaluate-check \
         all rehearsal
 
 VENV ?= .venv
@@ -178,13 +178,19 @@ noise-band:  ## step 10b: the seed-reshuffle noise band, per band at T (NOISE_FL
 gold:  ## step 10c: the cheap label and the scorers against the gold verdicts -- by hand, not part of `all` (GOLD_READ_FLAGS=--programs ...)
 	$(PY) pipeline/07c_gold.py $(GOLD_READ_FLAGS)
 
+refit:  ## step 10d: (b) and (c) fitted again through the validate window, at the parameters train tuned
+	$(PY) pipeline/07d_refit.py $(OVERWRITE)
+
 calibrate:  ## step 11: fit the calibrator and the combiner (CALIBRATE_FLAGS=--provisional until grade-3 labels)
 	$(PY) pipeline/08_calibrate.py $(CALIBRATE_FLAGS)
+
+evaluate-check:  ## step 12, dry: every check evaluate makes before it opens the test set, and nothing more
+	$(PY) pipeline/09_evaluate.py --check
 
 evaluate:  ## step 12: open the test set, once -- deliberately not part of `all`
 	$(PY) pipeline/09_evaluate.py
 
-all: draw compose-run label features split baselines train noise-band calibrate  ## one run end to end from an existing base, stopping before evaluate
+all: draw compose-run label features split baselines train noise-band refit calibrate  ## one run end to end from an existing base, stopping before evaluate
 	@echo
 	@echo "Deliberately stopping before evaluate: the test set is opened once, by hand, with 'make evaluate'."
 

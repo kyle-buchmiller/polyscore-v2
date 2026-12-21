@@ -51,7 +51,8 @@ types and will not silently turn a hash into a number.
 | `07_train.py` | train + validate (+ random) | `data/runs/<run_id>/models/{a,b,c,b_random,b_verdicts}.joblib`, `models.manifest.json` | scikit-learn, lightgbm |
 | `07b_noise_band.py` | features + labels (minus the test fold's rows) + 07's parameters | `data/runs/<run_id>/reports/noise_band.txt` (+ `.json`) | scikit-learn, lightgbm |
 | `07c_gold.py` | the gold draw + its verdicts, features + labels, 07's parameters (+ a program table, 00b's `bytes.jsonl` or 00d's `frame.parquet`) | `data/runs/<run_id>/reports/gold.txt` (+ `.json`), `gold_scores.parquet`; `gold_access.log` of the run the slice was drawn from | scikit-learn, lightgbm |
-| `08_calibrate.py` | validate + models | `data/runs/<run_id>/models/calibrator_<key>.joblib`, `combiner.json`, `calibration.manifest.json` | scikit-learn |
+| `07d_refit.py` | train + validate, 07's models and parameters | `data/runs/<run_id>/models/{b,c}_refit.joblib`, `refit_oof.parquet`, `refit.manifest.json`, `reports/refit.txt` | scikit-learn, lightgbm |
+| `08_calibrate.py` | validate + models (+ 07d's out-of-fold scores) | `data/runs/<run_id>/models/calibrator_<key>.joblib`, `combiner.json`, `calibration.manifest.json` | scikit-learn |
 | `09_evaluate.py` | models + calibrators + combiner + **test** | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log` | scikit-learn, matplotlib |
 
 Every stage from 03 on reads through `runs.load_run`, which verifies the run's cohort
@@ -357,8 +358,19 @@ holds the two cuts, the rows of validate and of test whose family is not in trai
 test fold's count of them per band at T. It also holds `split_id`, a hash over every row's
 `sha256` and the fold it was dealt in both splits: 07 and 08 copy it into their manifests,
 and 09 compares the three, so a model is never read on the test fold of a split it was not
-fitted on. The stage refuses a row with no scoring moment. Also write the random-split
-variant, clearly named as the optimistic one; its files carry no `family_in_train`. Every fold carries 03's
+fitted on. The stage refuses a row with no scoring moment.
+
+Every row also carries `in_refit` and `family_in_refit`
+([`0025`](../decisions/0025-the-test-fold-is-read-on-the-refit.md)). The refit rows are the
+train fold and the validate rows at least the horizon before the first test row, so the gap
+§5 keeps between the end of training and the start of testing stands for the refit too.
+`family_in_refit` is true when the row's family group has a row among them. The manifest
+holds the moment the refit rows end at, their count, the validate rows left out, and the
+test fold's rows whose family is not in the refit, per band at T. With no test fold every
+validate row is a refit row.
+
+Also write the random-split
+variant, clearly named as the optimistic one; its files carry none of the three markers. Every fold carries 03's
 `band_t` and `provisional` columns, and the stage refuses a run where 03's band disagrees
 with 04's `m` on a trainable row: both come from the same T assertions, so a disagreement
 means the two stages read different bases.
@@ -575,6 +587,31 @@ never over it.
   from the reading means something only beyond the spread over the repeats, which both
   reports print.
 
+**07d · refit.** Fit (b) and (c) again, at the parameters 07 tuned, on the refit rows 05
+marked, and save each beside the tuned model, as `(b_refit)` and `(c_refit)`
+([`0025`](../decisions/0025-the-test-fold-is-read-on-the-refit.md)). 07's models learn from
+the train fold alone, so the validate window, the months just before the test fold, teaches
+them nothing. The refit is the model as it would be put to use. The stage fits and never
+reads the test fold: its rows come from the train and validate files, and it stops when
+they are not the rows 05 counted, or when 07's manifest names another `split_id`. Nothing
+is tuned here, and (a), `(b_random)` and `(b_verdicts)` are not fitted again.
+
+A refit has seen validate, so validate can neither check it nor calibrate it. Two readings
+stand in, both per band at T, in `reports/refit.txt` and the manifest:
+
+- **Out of fold.** One family-grouped, label-stratified K-fold over the refit rows at the
+  same parameters, dealt as 07b deals its folds (`modelling.oof_scores`).
+  `refit_oof.parquet` holds each refit row's out-of-fold score, and 08 fits the refit's
+  calibrator on the validate rows among them. The report prints them beside the tuned
+  models on the same rows.
+- **The gap rows.** The validate rows inside the horizon before the test fold, which the
+  refit is not fitted on. The report reads the tuned and the refit models on them, later
+  files at the shortest lag, and gives the refit's AUC less the tuned model's with a 95%
+  interval over resampled rows.
+
+A refit's bundle names the tuned model it repeats (`refit_of`) and the family marker its
+second reading uses (`family_seen`).
+
 **08 · calibrate.** Fit two artefacts on **held-out** data — and on the **§1 subset of
 it**, reweighted by `1/π_i`, never the full training frame. Stage 01 drew broadly per §10;
 this is the stage that narrows back, and it is the line that keeps feeds out of the base
@@ -594,9 +631,14 @@ Until grade-3 labels exist the combiner cannot be fitted; per decision 0005 its
 coefficients are expert-set **in log-odds** and the score carries
 `calibration: provisional`.
 
-The stage stops when 07's manifest names another `split_id` than the split holds: a
-calibrator fitted on a validate fold the models trained on would look better than it is.
-Its own manifest records the id.
+The stage stops when 07's manifest, or 07d's, names another `split_id` than the split
+holds: a calibrator fitted on a validate fold the models trained on would look better than
+it is. Its own manifest records the id.
+
+A refit cannot score the validate rows it was fitted on. Its calibrator is fitted on the
+same calibration rows with 07d's out-of-fold scores, the rows that carry one
+(`calibration.out_of_fold`). The manifest says of each calibrator whether its scores came
+from the model or from out of fold.
 
 **09 · evaluate.** Load the frozen models *and* the frozen calibrator and combiner, score
 the test split, print the primary metric beside all four baselines — per band at T first
@@ -604,10 +646,29 @@ the test split, print the primary metric beside all four baselines — per band 
 confidence bands. **The test fold is read twice** (§5): every model and baseline on every
 row, then on the rows whose `family_in_train` is false, per band at T, the second printed
 under the first. One opening gives both readings. `(b_random)` is read on the random
-split's own test file and gets no second reading. The stage exits before it opens the fold
-when the split carries no `family_in_train` column or no `split_id`, or when 07's or 08's
-manifest names another `split_id`. **Fits nothing.** The width of the confidence bands is
-the finding.
+split's own test file and gets no second reading. **Fits nothing.** The width of the
+confidence bands is the finding.
+
+**The refits are read beside the tuned models**
+([`0025`](../decisions/0025-the-test-fold-is-read-on-the-refit.md)). A refit's second
+reading is on the rows whose `family_in_refit` is false, and the baselines are read on
+those rows as well, so each second reading stands beside its baselines. Each refit's AUC
+less its tuned model's is printed per band at T, with a 95% interval over rows resampled
+within the band, both scorers on each resample (`metrics.paired_gap_by_band`). The
+reliability diagram is drawn for `(c_refit)` when it has a calibrator, else for (c), and
+that model's AUC less the count's is printed with the same interval, on every row and on
+its second reading. Every scorer on the temporal fold is also read by calendar month of the
+scoring moment, per band at T (`metrics.by_month`): how a fit ages over the fold.
+
+**Every check comes before the opening.** The stage exits before it opens the fold when
+the split carries no `family_in_train` column or no `split_id`, or when 07's or 08's
+manifest names another `split_id`. With a refit present it also exits when the split
+carries no `family_in_refit`, or when 07d's manifest names another `split_id` or another
+end of the refit rows than 05's. It exits when 08's manifest does not name every model,
+since a model written after 08 ran would be read without a calibrator. Every model, every
+calibrator and the combiner are loaded before the fold as well, so the one opening cannot
+stop on a missing file. `--check` runs all of this, prints what would be read, and stops:
+the fold is not opened and no access is logged.
 
 ## Running
 
@@ -615,11 +676,12 @@ Every stage is a `make` target (`make help` lists them with the run's settings).
 extraction targets — `pe-gate`, `survey`, `base` — need the Postgres tunnel and
 `kubectl`; `make pool` builds a run from the rescan pool and needs neither (`POOL_BYTES`
 names the byte reader's records); the run targets — `draw`, `compose`, `label`, `features`, `split`,
-`baselines`, `train`, `calibrate` — read only local files, and `make all` runs them in
-order from an existing base. `make rehearsal` is the stage run of 2026-10-05 start to
+`baselines`, `train`, `noise-band`, `refit`, `calibrate` — read only local files, and
+`make all` runs them in order from an existing base. `make rehearsal` is the stage run of 2026-10-05 start to
 finish. Both deliberately stop before stage 09: `make evaluate` is invoked by hand, once,
 after the model, calibrator and combiner are all frozen — see
-[`05-evaluation.md`](./05-evaluation.md#Evaluation). The run is named by `POLYSCORE_RUN_ID`,
+[`05-evaluation.md`](./05-evaluation.md#Evaluation). `make evaluate-check` is the same stage
+with `--check`: it opens nothing, and is run before that. The run is named by `POLYSCORE_RUN_ID`,
 `POLYSCORE_COHORT_SIZE`, `POLYSCORE_RANDOM_SEED` and `POLYSCORE_BASE_SNAPSHOT`;
 `BASELINES_FLAGS`, `CALIBRATE_FLAGS` and `OVERWRITE` carry the flags the stages explain.
 Measured 2026-10-06: a second run id from the same base reproduces the first byte for

@@ -161,7 +161,7 @@ def read_manifest(path: Path) -> dict:
 
 
 # The stages that fit, by the manifest each writes under models/.
-FITTED = {"models": "07 and 08", "calibration": "08"}
+FITTED = {"models": "07 and 08", "refit": "07d and 08", "calibration": "08"}
 
 
 def same_split(run_dir: Path, *fitted: str, tail: str = "") -> str | None:

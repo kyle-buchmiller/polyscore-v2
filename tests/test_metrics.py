@@ -5,7 +5,18 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from polyscore_v2.metrics import auc, by_gap, fmt_by_gap, gap_bucket, metrics_table, prob_metrics
+from polyscore_v2.metrics import (
+    auc,
+    by_gap,
+    by_month,
+    fmt_by_gap,
+    fmt_by_month,
+    fmt_gaps,
+    gap_bucket,
+    metrics_table,
+    paired_gap_by_band,
+    prob_metrics,
+)
 
 
 def test_auc_is_nan_with_one_class_and_exact_when_separable():
@@ -71,3 +82,41 @@ def test_by_gap_counts_both_folds_and_scores_validate_only():
     assert lines[2].split() == ["contested", "0-89", "1", "0.0", "4", "50.0", "1.000", "0.000"]
     assert lines[3].split()[0] == "90-179"                          # a band is named on its first row
     assert fmt_by_gap({}) == ["  no rows"]
+
+
+def test_by_month_reads_each_band_in_each_calendar_month():
+    days = ["2026-04-05", "2026-04-30", "2026-05-01", "2026-05-02", "2026-05-03", "2026-07-01", "2026-04-06",
+            "2026-04-07"]
+    df = pd.DataFrame({"band_t": ["contested"] * 6 + ["clean"] * 2, "y": [0, 1, 0, 1, 1, 1, 0, 1],
+                       "scoring_moment": pd.to_datetime(days)})
+    scores = {"count": np.array([1.0, 2, 3, 1, 2, 5, 0, 1]),
+              "c": np.array([0.1, 0.9, 0.2, 0.8, 0.7, 0.5, 0.9, 0.1])}
+    table = by_month(df, scores)
+    assert list(table) == ["clean", "contested"]                  # band order, and no band without rows
+    assert list(table["contested"]) == ["2026-04", "2026-05", "2026-07"]   # no row in June, no line
+    may = table["contested"]["2026-05"]
+    assert (may["n"], may["positives"]) == (3, 2) and may["auc"] == {"count": 0.0, "c": 1.0}
+    assert math.isnan(table["contested"]["2026-07"]["auc"]["c"])   # one class, no number
+    assert table["clean"]["2026-04"]["auc"]["c"] == 0.0
+    lines = fmt_by_month(table)
+    assert len(lines) == 1 + 4 and lines[0].split()[-2:] == ["count", "c"]
+    assert fmt_by_month({}) == ["  no rows"]
+
+
+def test_the_paired_gap_is_the_difference_of_the_two_aucs_with_an_interval_around_it():
+    rng = np.random.default_rng(3)
+    n = 600
+    y = rng.integers(0, 2, n)
+    df = pd.DataFrame({"band_t": np.where(np.arange(n) < 400, "contested", "clean"), "y": y})
+    df.loc[df["band_t"] == "clean", "y"] = 0                      # one class in the band: no gap there
+    better, worse = y + rng.normal(0, 0.5, n), y + rng.normal(0, 2.0, n)
+    gaps = paired_gap_by_band(df, better, worse, n_boot=200, seed=1)
+    c = gaps["contested"]
+    in_band = (df["band_t"] == "contested").to_numpy()
+    assert c["gap"] == pytest.approx(auc(y[in_band], better[in_band]) - auc(y[in_band], worse[in_band]))
+    assert 0 < c["low"] < c["gap"] < c["high"] and c["n"] == 400
+    assert math.isnan(gaps["clean"]["gap"]) and math.isnan(gaps["clean"]["low"])
+    assert paired_gap_by_band(df, better, worse, n_boot=200, seed=1)["contested"] == c   # seeded
+    same = paired_gap_by_band(df, better, better, n_boot=50, seed=1)["contested"]
+    assert same["gap"] == same["low"] == same["high"] == 0.0      # a scorer against itself
+    assert fmt_gaps(gaps).startswith("clean n/a (n=200), contested +0.")

@@ -3,7 +3,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from polyscore_v2.calibration import Contribution, explain, fit_calibrator, provisional_combiner
+from polyscore_v2.calibration import (
+    Contribution,
+    explain,
+    fit_calibrator,
+    out_of_fold,
+    provisional_combiner,
+)
 
 
 def test_platt_is_monotone_and_learns_the_base_rate():
@@ -37,3 +43,13 @@ def test_a_signal_with_no_column_contributes_nothing():
     comb = provisional_combiner({"never-present": 5.0})
     p, rows = comb.apply(np.array([0.3]), pd.DataFrame({"other": [1]}))
     assert p[0] == pytest.approx(0.3) and rows[0] == [Contribution("engine_evidence", pytest.approx(np.log(0.3 / 0.7)))]
+
+
+def test_a_refit_is_calibrated_on_the_rows_it_was_scored_out_of_fold():
+    rows = pd.DataFrame({"sha256": ["a", "b", "c", "d"], "y": [0, 1, 0, 1]})
+    oof = pd.DataFrame({"sha256": ["d", "zz", "b", "a"], "c_refit": [2.0, 9.0, np.nan, -1.0]})
+    held, scores = out_of_fold(rows, oof, "c_refit")
+    assert held["sha256"].tolist() == ["a", "d"]                 # the rows' order; b and c have no score
+    assert scores.tolist() == [-1.0, 2.0] and "c_refit" not in held.columns
+    with pytest.raises(ValueError, match="no out-of-fold scores for b_refit"):
+        out_of_fold(rows, oof, "b_refit")

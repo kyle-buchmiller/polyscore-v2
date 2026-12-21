@@ -15,6 +15,10 @@ from .features import BOOKKEEPING_NOT_FEATURES, FORBIDDEN_AS_FEATURES
 #: The models refit per fold: (b) logistic regression and (c) LightGBM, on the two-column encoding.
 REFIT = ("b", "c")
 
+#: Stage 07d fits the same two again on the refit rows; each is saved under its key with this
+#: ending, beside the tuned model. see specs/04-pipeline.md § Stage contracts
+REFIT_SUFFIX = "_refit"
+
 #: What a fit may be weighted by. see specs/13-rescan-pool.md § The cohort
 BAND_WEIGHTS = ("none", "design")
 

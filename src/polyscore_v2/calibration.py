@@ -78,6 +78,16 @@ def fit_calibrator(
                       provisional=provisional)
 
 
+def out_of_fold(rows: pd.DataFrame, oof: pd.DataFrame, key: str) -> tuple[pd.DataFrame, np.ndarray]:
+    """The calibration rows that carry an out-of-fold score for model `key`, and those scores in
+    the rows' order. A model that was fitted on the rows cannot score them itself; the scores of
+    fits that held each row out stand in. A row with no such score is left out."""
+    if key not in oof.columns:
+        raise ValueError(f"no out-of-fold scores for {key}")
+    held = rows.merge(oof[["sha256", key]].dropna(), on="sha256", validate="one_to_one")
+    return held.drop(columns=key), held[key].to_numpy(dtype="float64")
+
+
 def _logit(p: np.ndarray) -> np.ndarray:
     p = np.clip(np.asarray(p, dtype="float64"), 1e-6, 1 - 1e-6)
     return np.log(p / (1 - p))

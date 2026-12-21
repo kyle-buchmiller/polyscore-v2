@@ -88,6 +88,10 @@ def test_a_manifest_written_from_another_split_stops_the_stage(tmp_path):
     stale = "calibration.manifest.json was written from split bbbb.*aaaa: re-run 08. Untouched."
     with pytest.raises(SystemExit, match=stale):
         same_split(tmp_path, "models", "calibration", tail=" Untouched.")
+    manifest("models/refit.manifest.json", split_id="bbbb")            # the refit of an earlier split
+    stale = "refit.manifest.json was written from split bbbb.*aaaa: re-run 07d and 08"
+    with pytest.raises(SystemExit, match=stale):
+        same_split(tmp_path, "models", "refit")
     manifest("splits/splits.manifest.json")                             # a split from before the id existed
     with pytest.raises(SystemExit, match="models.manifest.json was written from split aaaa"):
         same_split(tmp_path, "models")

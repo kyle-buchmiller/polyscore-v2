@@ -7,6 +7,8 @@ Two traps this exists to avoid:
   FAMILY  -- ten thousand samples of one family are nearly one sample. The folds are cut by
              date alone, so every row says whether its family is in the train fold, and the
              test fold is read a second time on the rows whose family is not.
+The refit (decisions/0025) is fitted on the train fold and the earlier validate rows; every row
+says whether it is one of them, and whether its family is among them.
 The random split is computed deliberately, beside the honest one, so the gap between the
 two -- what the model loses on files later than everything it learned from -- can be reported.
 """
@@ -87,10 +89,24 @@ def horizon_gap(df: pd.DataFrame, fold: pd.Series, *, horizon_days: int) -> tupl
     return in_gap, train_end, gap_start
 
 
+def family_in(df: pd.DataFrame, rows: pd.Series) -> pd.Series:
+    """Whether the row's family group has a row among `rows`. A row with no family is its own
+    group, so outside `rows` it never does."""
+    return df["group"].isin(set(df.loc[rows, "group"]))
+
+
 def family_in_train(df: pd.DataFrame, fold: pd.Series) -> pd.Series:
-    """Whether the row's family group has a row in the train fold. A row with no family is its
-    own group, so outside the train fold it never does."""
-    return df["group"].isin(set(df.loc[fold == "train", "group"]))
+    """Whether the row's family group has a row in the train fold."""
+    return family_in(df, fold == "train")
+
+
+def refit_rows(df: pd.DataFrame, fold: pd.Series, *, horizon_days: int) -> tuple[pd.Series, pd.Timestamp]:
+    """The rows the refit is fitted on, and the last moment one may have: the train fold, and
+    the validate rows at least the horizon before the first test row. With no test fold every
+    validate row is one of them and the moment is NaT. see specs/04-pipeline.md § Stage contracts"""
+    until = df.loc[fold == "test", "scoring_moment"].min() - dt.timedelta(days=horizon_days)
+    early = pd.Series(True, index=df.index) if pd.isna(until) else df["scoring_moment"] <= until
+    return (fold == "train") | ((fold == "validate") & early), until
 
 
 def split_id(df: pd.DataFrame, folds: tuple[str, ...] = ("fold", "fold_random")) -> str:

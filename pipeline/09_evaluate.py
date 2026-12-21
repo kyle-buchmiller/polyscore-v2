@@ -12,15 +12,26 @@ best-of-twenty draw.
 
 The headline is ROC-AUC on the SS1 slice, reweighted by 1/pi; pooled AUC is printed and
 quoted nowhere. THE TEST FOLD IS READ TWICE (SS5): on every row, and on the rows whose family
-is not in the train fold, each scorer and baseline on both; (b_random) is read on the random
-split's own test file and gets no second reading. Also: temporal vs random split
-(model b vs b_random), the shuffled-label control (must be ~0.5), per-stratum and
+is not among the rows the model was fitted on, each scorer and baseline on both; (b_random) is
+read on the random split's own test file and gets no second reading. Also: temporal vs random
+split (model b vs b_random), the shuffled-label control (must be ~0.5), per-stratum and
 per-provenance slices, Brier against the base-rate Brier, and the width of the reliability
 bands -- which is the finding that sizes the adjudication budget.
 
+THE REFITS (stage 07d, decisions/0025) are read beside the tuned models they repeat. A refit's
+second reading is on the rows whose family is not among the refit rows, and the baselines are
+read on those rows too. Each refit's AUC less its tuned model's is printed per band at T with
+an interval over resampled rows. The reliability diagram is drawn for (c_refit) when it has a
+calibrator, else for (c), and that model's AUC less the count's is printed the same way, on
+both readings. Every model on the temporal fold is also read by calendar month, per band at
+T: how a fit ages over the fold.
+
 BEFORE THE FOLD IS OPENED the stage checks, on schemas and manifests alone, that the split
-carries `family_in_train` and that 07 and 08 were fitted on this split (`split_id`): a model
-from an earlier split may have trained on rows that are test rows now.
+carries each family marker it will read, that 07, 07d and 08 were fitted on this split
+(`split_id`), that the refit ends where 05 says it does, and that 08 has seen every model: a
+model from an earlier split may have trained on rows that are test rows now. Every model,
+calibrator and the combiner are loaded before it too, so the one opening cannot stop on a
+missing file. --check runs all of that, prints what would be read, and stops there.
 
 --compare-runs r1 r2 ...: score each run's model (b) on THIS run's test fold and report
 the spread -- AUC, per-artifact score MAD, pairwise Spearman. The spec's shared set is
@@ -48,11 +59,27 @@ import pyarrow.parquet as pq
 from polyscore_v2.calibration import Combiner
 from polyscore_v2.config import settings
 from polyscore_v2.logging_setup import configure
-from polyscore_v2.metrics import auc, fmt, fmt_bands, metrics_table, prob_metrics, reliability
+from polyscore_v2.metrics import (
+    auc,
+    by_month,
+    fmt,
+    fmt_bands,
+    fmt_by_month,
+    fmt_gaps,
+    metrics_table,
+    paired_gap_by_band,
+    prob_metrics,
+    reliability,
+)
 from polyscore_v2.modelling import design, raw_score
-from polyscore_v2.runs import load_run, same_split
+from polyscore_v2.runs import load_run, read_manifest, same_split
 
 log = configure()
+
+#: What each family marker of the test fold is called in the report: the rows it is false on.
+NOT_IN = {"family_in_train": "family not in train", "family_in_refit": "family not in the refit"}
+#: The model the reliability diagram is drawn for: the first of these with a calibrator.
+HEADLINE = ("c_refit", "c", "b_refit", "b")
 
 
 def log_access(run_dir, what: str) -> int:
@@ -66,72 +93,110 @@ def log_access(run_dir, what: str) -> int:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--compare-runs", nargs="*", default=[], help="other run_ids whose model b is scored on this test fold")
+    ap.add_argument("--check", action="store_true",
+                    help="run every check that needs no test row, print what would be read, and stop: "
+                         "the test set is not opened")
     a = ap.parse_args()
     run = load_run()
+    closed = " The test set was not opened."
     test_path = run.dir / "splits" / "test.parquet"
-    if "family_in_train" not in pq.read_schema(test_path).names:   # checked on the schema: no row is read
-        raise SystemExit(f"{test_path} has no family_in_train column: re-run 05. "
-                         "The test set was not opened.")
-    split = same_split(run.dir, "models", "calibration", tail=" The test set was not opened.")
+    models_dir = run.dir / "models"
+    bundles = {b["key"]: b for b in (joblib.load(p) for p in sorted(models_dir.glob("*.joblib"))
+                                     if not p.name.startswith("calibrator_"))}
+    refits = [key for key, b in bundles.items() if "refit_of" in b]
+    seen_by = {key: b.get("family_seen", "family_in_train") for key, b in bundles.items()}
+    strange = sorted(set(seen_by.values()) - set(NOT_IN))
+    if strange:
+        raise SystemExit(f"a model names the family marker {strange}, which this stage cannot read.{closed}")
+    markers = [m for m in NOT_IN if m == "family_in_train" or m in seen_by.values()]
+    names = pq.read_schema(test_path).names   # checked on the schema: no row is read
+    for marker in markers:
+        if marker not in names:
+            raise SystemExit(f"{test_path} has no {marker} column: re-run 05.{closed}")
+    split = same_split(run.dir, "models", *(["refit"] if refits else []), "calibration", tail=closed)
     if split is None:
-        raise SystemExit(f"{test_path.parent} carries no split_id: re-run 05. The test set was not opened.")
+        raise SystemExit(f"{test_path.parent} carries no split_id: re-run 05.{closed}")
+    dealt = read_manifest(test_path.parent / "splits")
+    if refits:
+        fitted_until = read_manifest(models_dir / "refit").get("refit_until")
+        if fitted_until != dealt.get("refit", {}).get("until"):
+            raise SystemExit(f"the refit was fitted up to {fitted_until}, and 05 ends the refit rows at "
+                             f"{dealt.get('refit', {}).get('until')}: re-run 07d and 08.{closed}")
+    cal_manifest = json.loads((models_dir / "calibration.manifest.json").read_text())
+    unknown = sorted(set(bundles) - set(cal_manifest.get("calibrators", {})))
+    if unknown:   # a model written after 08 ran would be read without a calibrator
+        raise SystemExit(f"08 has not seen the models {unknown}: re-run 08.{closed}")
+    calibrators = {key: joblib.load(models_dir / f"calibrator_{key}.joblib") for key in bundles
+                   if (models_dir / f"calibrator_{key}.joblib").exists()}
+    headline = next((key for key in HEADLINE if key in calibrators), None)
+    comb_json = json.loads((models_dir / "combiner.json").read_text())
+    combiner = Combiner(weights=comb_json["weights"], provisional=comb_json["provisional"])
+    if a.check:
+        log_path = run.dir / "reports" / "test_access.log"
+        print("\n".join([
+            f"evaluate --check -- run {run.run_id}: every check passed.{closed}",
+            f"  split {split}; test rows {pq.read_metadata(test_path).num_rows}; openings so far "
+            f"{sum(1 for _ in log_path.open()) if log_path.exists() else 0}",
+            "  models: " + ", ".join(f"({key})" + ("" if key in calibrators else " no calibrator")
+                                     for key in bundles),
+            "  second reading on: " + "; ".join(NOT_IN[m] for m in markers),
+            f"  reliability diagram for: ({headline})" if headline else "  no reliability diagram",
+            "  test rows per band at T, as 05 counted them: " + json.dumps(dealt.get("test_by_band"))]))
+        return
+
     n_access = log_access(run.dir, "09_evaluate")
     test = pd.read_parquet(test_path)
     test_r = pd.read_parquet(run.dir / "splits" / "test_random.parquet")
-    models_dir = run.dir / "models"
-    comb_json = json.loads((models_dir / "combiner.json").read_text())
-    combiner = Combiner(weights=comb_json["weights"], provisional=comb_json["provisional"])
-    cal_manifest = json.loads((models_dir / "calibration.manifest.json").read_text())
     rng = np.random.default_rng(settings.random_seed)
-    unseen = ~test["family_in_train"].to_numpy(dtype=bool)
+    unseen = {m: ~test[m].to_numpy(dtype=bool) for m in markers}
+
+    def not_in(marker: str) -> str:
+        return "family_not_" + marker.removeprefix("family_")
 
     out = {"run_id": run.run_id, "split_id": split, "test_n": int(len(test)), "test_accesses": n_access,
-           "calibration": cal_manifest.get("calibration"), "baselines": {}, "models": {},
-           "family_not_in_train": {"test_n": int(unseen.sum()), "baselines": {}, "models": {}}}
-    L = [f"evaluate -- run {run.run_id}: test n={len(test)}, of which family not in train "
-         f"n={int(unseen.sum())}, calibration={out['calibration']}"
+           "calibration": cal_manifest.get("calibration"), "headline": headline, "baselines": {},
+           "models": {},
+           **{not_in(m): {"test_n": int(unseen[m].sum()), "baselines": {}, "models": {}} for m in markers}}
+    L = [f"evaluate -- run {run.run_id}: test n={len(test)}, of which "
+         + ", ".join(f"{NOT_IN[m]} n={int(unseen[m].sum())}" for m in markers)
+         + f", calibration={out['calibration']}"
          + (f"   ** test set opened {n_access} times **" if n_access > 2 else ""),
          "", "BASELINES on test                    pooled  x1/pi    SS1   x1/pi"]
 
     def row(name, m):
         return f"{name:34s} {fmt(m['pooled_raw'])} {fmt(m['pooled_reweighted'])}   {fmt(m['s1_raw'])} {fmt(m['s1_reweighted'])}  (n={m['s1_n']})"
 
-    def second(kind: str, key: str, score: np.ndarray) -> str:
-        """The second reading of SS5: the scorer on the test rows whose family is not in train."""
-        if not unseen.any():
-            return "      family not in train: no rows"
-        m = out["family_not_in_train"][kind][key] = metrics_table(test[unseen], score[unseen])
-        return "      family not in train, per band: " + fmt_bands(m.get("per_band"))
+    def second(kind: str, key: str, score: np.ndarray, marker: str = "family_in_train") -> str:
+        """The second reading of SS5: the scorer on the test rows whose family the fit did not hold."""
+        if not unseen[marker].any():
+            return f"      {NOT_IN[marker]}: no rows"
+        m = out[not_in(marker)][kind][key] = metrics_table(test[unseen[marker]], score[unseen[marker]])
+        return f"      {NOT_IN[marker]}, per band: " + fmt_bands(m.get("per_band"))
 
     count = test["n_malicious"].to_numpy(dtype="float64")
     out["baselines"]["3_engine_count"] = metrics_table(test, count)
     L.append(row("3 malicious-engine count at T", out["baselines"]["3_engine_count"]))
     L.append("      per band at T (SS6): " + fmt_bands(out["baselines"]["3_engine_count"].get("per_band")))
-    L.append(second("baselines", "3_engine_count", count))
+    L += [second("baselines", "3_engine_count", count, m) for m in markers]
     if "incumbent_polyscore" in test.columns and test["incumbent_polyscore"].notna().any():
         incumbent = test["incumbent_polyscore"].fillna(0).to_numpy(dtype="float64")
         out["baselines"]["4_incumbent"] = metrics_table(test, incumbent)
         L.append(row("4 incumbent PolyScore at T", out["baselines"]["4_incumbent"]))
         L.append("      per band at T (SS6): " + fmt_bands(out["baselines"]["4_incumbent"].get("per_band")))
-        L.append(second("baselines", "4_incumbent", incumbent))
+        L += [second("baselines", "4_incumbent", incumbent, m) for m in markers]
     L += ["", "MODELS on test (raw score ranks; calibrated probability for Brier)"]
 
     scores = {}
-    for path in sorted(models_dir.glob("*.joblib")):
-        if path.name.startswith("calibrator_"):
-            continue
-        b = joblib.load(path); key = b["key"]
+    for key, b in bundles.items():
         fold = test_r if key == "b_random" else test
         s = raw_score(b["model"], design(fold, b["columns"], impute=b["impute"]))
         scores[key] = (fold, s)
         m = metrics_table(fold, s)
         entry = {"auc": m}
-        cal_path = models_dir / f"calibrator_{key}.joblib"
-        if cal_path.exists():
-            cal = joblib.load(cal_path)
-            prob, _ = combiner.apply(cal.predict_proba(s))
+        if key in calibrators:
+            prob, _ = combiner.apply(calibrators[key].predict_proba(s))
             entry["prob"] = prob_metrics(fold, prob)
-            if key == "c" or (key == "b" and not (models_dir / "calibrator_c.joblib").exists()):
+            if key == headline:
                 entry["reliability"] = reliability(fold["y"].to_numpy(dtype="float64"), prob, (1.0 / fold["pi"]).to_numpy(),
                                                    run.dir / "reports" / "reliability.png", seed=settings.random_seed)
         out["models"][key] = entry
@@ -143,9 +208,30 @@ def main() -> None:
         if m.get("per_band"):
             L.append("      per band at T (SS6): " + fmt_bands(m["per_band"]))
         if fold is test:
-            L.append(second("models", key, s))
+            L.append(second("models", key, s, seen_by[key]))
 
     L.append("")
+    if "band_t" in test.columns:
+        out["refit_minus_tuned"] = {}
+        for key in refits:
+            of = bundles[key]["refit_of"]
+            if of in scores:
+                gaps = out["refit_minus_tuned"][key] = paired_gap_by_band(
+                    test, scores[key][1], scores[of][1], seed=settings.random_seed)
+                L.append(f"({key}) minus ({of}), per band at T, 95% over resampled rows: {fmt_gaps(gaps)}")
+        if headline in scores:   # the model the fold is opened for, against baseline 3, on both readings
+            s, rows = scores[headline][1], unseen[seen_by[headline]]
+            lead = out["headline_minus_count"] = {
+                "every_row": paired_gap_by_band(test, s, count, seed=settings.random_seed),
+                not_in(seen_by[headline]): paired_gap_by_band(test[rows], s[rows], count[rows],
+                                                              seed=settings.random_seed)}
+            L += [f"({headline}) minus the count at T, per band, 95% over resampled rows: "
+                  + fmt_gaps(lead["every_row"]),
+                  f"      {NOT_IN[seen_by[headline]]}: " + fmt_gaps(lead[not_in(seen_by[headline])])]
+        on_test = {"count": count, **{key: s for key, (fold, s) in scores.items() if fold is test}}
+        out["by_month"] = by_month(test, on_test)
+        L += ["", "by calendar month of the scoring moment, per band at T; AUC on test",
+              *fmt_by_month(out["by_month"]), ""]
     if "b" in scores and "b_random" in scores:
         g = out["models"]["b"]["auc"]["pooled_reweighted"]; r = out["models"]["b_random"]["auc"]["pooled_reweighted"]
         out["random_split_gap"] = {"temporal": g, "random_optimistic": r, "gap": (r - g) if not (math.isnan(g) or math.isnan(r)) else None}
@@ -155,9 +241,10 @@ def main() -> None:
         y_shuf = rng.permutation(fold["y"].to_numpy())
         out["shuffled_label_control"] = auc(y_shuf, s)
         L.append(f"shuffled-label control, model b: {fmt(out['shuffled_label_control'])}  (must be ~0.5; above ~0.55 is leakage)")
-    if "reliability" in out["models"].get("c", out["models"].get("b", {})):
-        rel = out["models"].get("c", out["models"].get("b"))["reliability"]
-        L.append(f"reliability band width (mean, 90% bootstrap, {rel['bins']} bins): {fmt(rel['band_width_mean'])}  -> reports/reliability.png")
+    if headline and "reliability" in out["models"][headline]:
+        rel = out["models"][headline]["reliability"]
+        L.append(f"reliability of ({headline}), band width (mean, 90% bootstrap, {rel['bins']} bins): "
+                 f"{fmt(rel['band_width_mean'])}  -> reports/reliability.png")
 
     if a.compare_runs:
         L += ["", f"STABILITY across runs, model b scored on THIS run's test fold (stand-in for the forced validation set):"]

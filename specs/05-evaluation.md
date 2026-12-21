@@ -38,8 +38,25 @@ One opening gives two readings (estimand §5): every row, and the rows whose fam
 row in the train fold. Stage 09 computes both in the same run, so the second is not a
 second look.
 
+**The fold is read on the refit** (estimand §5,
+[`0025`](../decisions/0025-the-test-fold-is-read-on-the-refit.md)). Validate chooses the
+settings, and stage 07d then fits the model again through the validate window, a horizon
+short of the fold. That model's reading is the one the fold is opened for. The model fitted
+on the train fold alone is read beside it in the same opening, and the difference is
+printed with its interval, so what the later months added is measured and not assumed. The
+refit's second reading is on the rows whose family has no row among the rows it was fitted
+on. Which model carries the verdict is fixed before the opening and is not chosen from the
+two numbers after it.
+
+**Two dry runs come before the opening.** `09_evaluate.py --check` makes every check the
+stage makes before it opens the fold, loads every model and calibrator, prints what would
+be read, and stops. And the whole chain from the split on is rehearsed on a run cut off
+where the test fold begins, whose own test fold is made of files the real run trains and
+tunes on ([`13`](./13-rescan-pool.md#Pool-runs)). Neither reads a row of the real fold.
+
 Note: stage 08 (calibrate) deliberately fits on **validate**, not test — a stage that
-both fits and measures cannot honour the rule above.
+both fits and measures cannot honour the rule above. A refit has seen validate, so its
+calibrator is fitted on the validate rows as scored out of fold by stage 07d.
 
 ## Reading the gold slice
 
@@ -80,6 +97,8 @@ the pipeline holds:
 | ROC-AUC | does it rank bad above good? | compare to baseline 3, **not** to 0.5 |
 | **ROC-AUC per band at T** | does it rank where the count cannot? | **the headline (§6, 0016)**: clean, contested, leaning malicious, each beside baseline 3 in that band; the contested band decides; pooled after them, quoted nowhere |
 | **The test fold read twice** | how much rests on families the model has seen? | every row, then the rows whose family is not in train, per band at T, each beside its baselines (§5, 0019) |
+| **The refit beside the tuned model** | what do the months before the test fold add? | the refit's AUC less the tuned model's, per band at T, with a 95% interval over resampled rows (0025) |
+| By calendar month | how does a fit age over the fold? | per band at T, each scorer beside the count; a month's band can be a few hundred rows |
 | Temporal vs random split | what does scoring later files cost? | the gap is the finding |
 | Reliability diagram | do the numbers mean what they say? | dots on the diagonal; a rehearsal at pilot scale |
 | Brier score | ranking and honesty together | report against the base-rate Brier |
