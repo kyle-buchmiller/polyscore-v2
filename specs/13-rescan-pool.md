@@ -226,8 +226,8 @@ own reading ([12](./12-api-slice-pilot.md#Runs)), where (b) read 0.331 and (c) 0
 the pool under estimand version 11: 1,281,276 trainable files, the engine columns beside
 the 157 signature and static columns, every row counting once, and the folds cut by first
 scan alone ([0019](../decisions/0019-the-split-is-by-date-alone.md)). Train holds 768,766
-files, 76.9% of them positive, validate 192,191 at 29.9%, and the test fold 320,319, on
-which no model has been read. The trees are the ones stage 07's search chose, 31 leaves by
+files, 76.9% of them positive, validate 192,191 at 29.9%, and the test fold 320,319, which
+was opened once, on 2026-12-21 (below). The trees are the ones stage 07's search chose, 31 leaves by
 1500 trees ([0024](../decisions/0024-bounded-leaves-and-a-wider-tree-search.md)). The
 out-of-fold rows are 07b's, five repeats of five folds over train and validate together
 with families held out.
@@ -276,8 +276,8 @@ is opened.
 
 The refit leads in every band. The gap rows are one month of files, and on the rehearsal
 one month overstated the lead twofold in two bands and had the clean band's sign wrong, so
-this is read as a sign and not as a size. Stage 09's dry check passes on `pool-e`, and its
-test fold has not been read.
+this is read as a sign and not as a size. Stage 09's dry check passed on `pool-e` before
+its test fold was opened.
 
 The whole chain from the split on was first run on `pool-e-rehearsal`, which is `pool-e`
 cut off at the first moment of its test fold and split again by date: train to 2025-01-12,
@@ -310,3 +310,83 @@ tunes on. Stage 07 chose 31 leaves by 1000 trees there, and the refit ends on 20
   at a second opening, which reproduced the first to the digit, and stage 07c read the slice
   from them. The stand-in was then removed. On `pool-e` the dry check counts all 200 files
   of `forced-c`'s slice among the test rows.
+
+**The test fold read, 2026-12-21.** `pool-e`'s test fold was opened once, with every model,
+calibrator and the combiner frozen: 320,319 files first scanned from 2026-04-05 on. The
+verdict is the refit's ([0025](../decisions/0025-the-test-fold-is-read-on-the-refit.md)), as fixed before the opening. Against the movement
+rule with the sandbox raise, per band at T:
+
+| AUC on the test fold | Rows | Count at T | Incumbent | (b) | (c) | (c_refit) | (c_refit) less the count |
+|---|---|---|---|---|---|---|---|
+| Clean | 221,197 | 0.538 | 0.534 | 0.699 | 0.800 | 0.822 | +0.284 [+0.280, +0.288] |
+| Contested | 28,024 | 0.525 | 0.590 | 0.627 | 0.692 | 0.721 | +0.196 [+0.187, +0.204] |
+| Leaning malicious | 16,715 | 0.531 | 0.603 | 0.668 | 0.710 | 0.734 | +0.202 [+0.190, +0.213] |
+| Consensus malicious | 54,383 | 0.853 | 0.857 | 0.896 | 0.910 | 0.918 | +0.064 [+0.060, +0.068] |
+
+| The second reading: family not in the refit | Rows | Count at T | Incumbent | (c_refit) | (c_refit) less the count |
+|---|---|---|---|---|---|
+| Clean | 216,835 | 0.519 | 0.515 | 0.819 | +0.300 [+0.296, +0.304] |
+| Contested | 5,160 | 0.547 | 0.610 | 0.732 | +0.185 [+0.162, +0.207] |
+| Leaning malicious | 1,328 | 0.520 | 0.598 | 0.751 | +0.230 [+0.192, +0.271] |
+| Consensus malicious | 2,458 | 0.752 | 0.761 | 0.823 | +0.072 [+0.047, +0.094] |
+
+- **The decision rule says proceed** ([01 § 8](./01-estimand.md#The-estimand)). In the
+  contested band the count reads 0.525, inside 0.5 to 0.8, and the refit beats it by 0.196,
+  where (c)'s repeats in stage 07b span 0.002. The clean and leaning-malicious bands read
+  the same way. No band's count passes 0.9, and with the labels shuffled (b) reads 0.499.
+- **The refit added about what the rehearsal said.** Over the tuned trees it leads by
+  +0.022 [+0.020, +0.023] in the clean band, +0.029 [+0.025, +0.034] in the contested band,
+  +0.023 [+0.020, +0.027] in the leaning-malicious band and +0.008 in the consensus band.
+- **Families the refit had not seen read no lower.** The contested band reads 0.732 on
+  those 5,160 rows and 0.721 on all of them.
+- **The reading held over the fold's months.** In the contested band the refit reads
+  between 0.700 and 0.759 in every month from April to October 2026, and the fading lead
+  of the rehearsal did not repeat. The leaning-malicious band falls from 0.778 in April to
+  0.691 in September.
+- **The probabilities sit on the diagonal.** The refit's Brier score is 0.067 where the
+  base rate's is 0.188, and the reliability bands are 0.004 wide. The calibration stays
+  provisional, since the labels are grade 1.
+- **Scoring later files costs (b) 0.054 pooled:** 0.927 on the date split, 0.980 on the
+  random one.
+
+**The gold slice read with the fold, 2026-12-21.** The 200 adjudicated files of `forced-c`
+are test rows of `pool-e`, and stage 07c read them from the scores of that one opening
+([0026](../decisions/0026-a-gold-slice-inside-the-test-fold.md)). It is the slice's nineteenth look. Adjudicated `malicious` (77 files, 31
+programs) against adjudicated `benign` (19 files, 9 programs), reweighted by `1/π`, with
+95% intervals over files resampled within their group and over whole programs:
+
+| AUC against gold | Reading | Over files | Over programs |
+|---|---|---|---|
+| Count at T | 0.701 | 0.568 to 0.814 | 0.442 to 0.843 |
+| Incumbent | 0.563 | 0.413 to 0.702 | 0.261 to 0.748 |
+| (b) | 0.765 | 0.630 to 0.876 | 0.487 to 0.884 |
+| (b_refit) | 0.778 | 0.651 to 0.886 | 0.529 to 0.897 |
+| (c) | 0.862 | 0.760 to 0.939 | 0.679 to 0.934 |
+| (c_refit) | 0.844 | 0.736 to 0.927 | 0.625 to 0.951 |
+
+| (c_refit) less | Gap | Over files | Over programs |
+|---|---|---|---|
+| the count | +0.143 | −0.004 to +0.294 | −0.075 to +0.422 |
+| the incumbent | +0.281 | +0.118 to +0.448 | +0.074 to +0.590 |
+
+- **A model leads the count on adjudicated files for the first time, and the lead is not
+  settled.** Both of its intervals reach zero: 19 `benign` files in 9 programs cannot carry
+  a gap of 0.14. The lead over the incumbent stands under both.
+- **The count and the incumbent read as on every earlier look,** 0.701 and 0.563. The
+  files, their T scans and their weights are the same, so the two are the fixed points
+  beside the reading of 2026-12-17 above.
+- **It is not that reading.** There each gold file's program was kept out of the model
+  that scored it, and the refits had seen the slice's own month. Here the model is the one
+  the fold was opened for. Its last row is six months older than the slice's first file,
+  and 114 of the 200 files have a family in the train fold, 144 among the refit rows.
+- **The slice is not unseen by the method.** The sandbox raise
+  ([0023](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md)) was chosen on the
+  evidence of these files, and the feature comparison of 2026-12-18 was read on them. The
+  reading is flattered by an amount this slice cannot give, and a second slice settles it.
+- **Tuned and refitted trees cannot be told apart here:** 0.862 and 0.844 on 96 files.
+- **The side readings agree on the order and not on the size.** With `unwanted` counted as
+  `malicious`, which is the training target
+  ([0020](../decisions/0020-unwanted-counts-as-malicious.md)), the refit reads 0.846 where
+  the count reads 0.742. With `unwanted` counted as `benign` it reads 0.628 against 0.521,
+  and on `malicious` against `unwanted` alone 0.518 against 0.430: no scorer tells those
+  two apart.
