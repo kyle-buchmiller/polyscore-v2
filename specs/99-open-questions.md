@@ -354,6 +354,13 @@ only access.
   on a late one). Either way the forced scans' `label_polyscore` was computed on a thin set
   and is not an "incumbent at label time" baseline. Filed for the artifact-index team as
   DN-8723.
+- **The sandbox label has only been checked on the slice that chose it.** A report scoring 8
+  or more raises a label ([`0023`](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md)), on the
+  evidence of run `forced-c`'s hand-checked files, 19 of them benign. Open: the same
+  comparison on the second slice once its verdicts are signed off; the second sandbox's
+  reports, never compared with hand verdicts; the 874 pool files that score 8 or more and
+  have no band at T; whether older reports, which find less, should be run again; and
+  where a raised row sits in a later gold draw, whose two groups are the movement rule's.
 
 ## Deferred by decision
 

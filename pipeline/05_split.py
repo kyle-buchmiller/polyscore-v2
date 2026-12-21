@@ -34,7 +34,7 @@ import pandas as pd
 
 from polyscore_v2.config import settings
 from polyscore_v2.io import read_snapshot
-from polyscore_v2.labels import BANDS_AT_T, band_at_t, is_positive
+from polyscore_v2.labels import BANDS_AT_T, SANDBOX_REASON, band_at_t, is_positive
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.runs import load_run, read_manifest
 from polyscore_v2.splits import (FOLDS, family_in_train, grouping_key, horizon_gap, prevalence,
@@ -97,6 +97,8 @@ def main() -> None:
                 "groups": {f: int(df.loc[df["fold"] == f, "group"].nunique()) for f in FOLDS},
                 "provisional_negatives": {f: int(df.loc[df["fold"] == f, "provisional"].sum())
                                           for f in FOLDS},
+                "sandbox_positives": {f: int(((df["fold"] == f) & (df["reason"] == SANDBOX_REASON)).sum())
+                                      for f in FOLDS},
                 "folds": {f: prevalence(df[df["fold"] == f]) for f in FOLDS},
                 "family_not_in_train": {f: prevalence(unseen[unseen["fold"] == f])
                                         for f in ("validate", "test")},
@@ -112,8 +114,9 @@ def main() -> None:
         df[df["fold_random"] == f].drop(columns=["fold", "fold_random", "family_in_train"]).to_parquet(
             out_dir / f"{f}_random.parquet", index=False)
     (out_dir / "splits.manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
-    shown = ("folds", "family_not_in_train", "test_by_band", "folds_random", "groups", "dropped_in_gap",
-             "excluded_by_label", "validate_from", "test_from", "train_end", "test_not_before")
+    shown = ("folds", "family_not_in_train", "test_by_band", "sandbox_positives", "folds_random", "groups",
+             "dropped_in_gap", "excluded_by_label", "validate_from", "test_from", "train_end",
+             "test_not_before")
     print(json.dumps({k: manifest[k] for k in shown}, indent=2, default=str))
     log.info("splits written", extra={"dir": str(out_dir), **{f: manifest["folds"][f]["n"] for f in FOLDS}})
 

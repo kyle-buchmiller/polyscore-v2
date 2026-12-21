@@ -245,6 +245,10 @@ whenever an upstream rule set updates, with no change to anything in this repo.
 Aggregate scores may be carried in `components` for human drill-down. They are not
 combiner inputs without a recorded decision saying why.
 
+One aggregate is read as an answer and never as an input: a detonation score of 8 or more
+raises a training label ([`0023`](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md)). That is
+problem 4 applied to the label, since a high score is a finding and a low one is silence.
+
 ## 6. Output schema
 
 ```json

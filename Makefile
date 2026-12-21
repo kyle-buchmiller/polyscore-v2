@@ -151,8 +151,8 @@ compose-run:  ## the composition table of $(POLYSCORE_RUN_ID)
 draw:  ## step 5 (01b): the run draw -- stratified, seeded, pi recorded; never touches the database
 	$(PY) pipeline/01b_draw.py
 
-label:  ## step 6: attach the answer column
-	$(PY) pipeline/03_label.py $(OVERWRITE)
+label:  ## step 6: attach the answer column (LABEL_FLAGS=--sandbox-findings <stage 03a's table>)
+	$(PY) pipeline/03_label.py $(OVERWRITE) $(LABEL_FLAGS)
 
 gold-draw:  ## step 6b: the 200-file gold slice to adjudicate, drawn at random from the contested band (GOLD_FLAGS=--per-group N, --continues <run>)
 	$(PY) pipeline/03b_gold_draw.py $(OVERWRITE) $(GOLD_FLAGS)

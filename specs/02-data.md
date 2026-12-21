@@ -258,4 +258,6 @@ Rules\:
 - prefer behavioural facts ("contacted a C2") over vendor aggregate scores, which are
   themselves signature-derived and reintroduce the circularity one layer down;
 - always report the model with sandbox features ablated on the same rows. The gap is
-  the true contribution; anything else measures the scheduler.
+  the true contribution; anything else measures the scheduler;
+- a run whose label reads the sandbox carries no sandbox feature
+  ([`0023`](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md)).

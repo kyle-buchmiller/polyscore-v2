@@ -5,7 +5,16 @@ import math
 import pandas as pd
 import pytest
 
-from polyscore_v2.labels import Grade, Label, band_at_t, family_class, label_by_movement, label_rows
+from polyscore_v2.labels import (
+    SANDBOX_REASON,
+    Grade,
+    Label,
+    band_at_t,
+    family_class,
+    label_by_movement,
+    label_rows,
+    raise_by_sandbox,
+)
 
 
 def history(at_t: dict, at_label: dict, families: dict | None = None) -> pd.DataFrame:
@@ -135,3 +144,44 @@ def test_label_rows_do_not_depend_on_how_the_assertions_are_cut():
         ("benign", "stayed_clean"), ("undecidable", "no_label_scan_assertions"),
         ("undecidable", "no_label_scan_assertions"), ("malicious", "consensus")]
     pd.testing.assert_frame_equal(pd.DataFrame(cut), pd.DataFrame(one))
+
+
+def movement_labels() -> pd.DataFrame:
+    """Seven files as the movement rule left them: a to g."""
+    return pd.DataFrame({
+        "sha256": list("abcdefg"),
+        "label": ["benign", "benign", "malicious", "undecidable", "unwanted", "undecidable", "benign"],
+        "grade": [int(Grade.TIME_SEPARATED)] * 7,
+        "reason": ["stayed_contested", "stayed_clean", "grew", "below_floor", "pup_family",
+                   "no_label_scan_assertions", "fell"],
+        "band_t": ["contested", "clean", "contested", "consensus_malicious", "contested", None, "contested"],
+        "source": ["label_scan"] * 7,
+    })
+
+
+def test_a_strong_sandbox_finding_raises_a_label_and_a_quiet_one_lowers_nothing():
+    """decisions/0023: the sandbox is read one way. A score of 8 or more makes a benign or
+    undecidable file malicious at grade 2; a lower score changes no label, in either direction."""
+    findings = pd.DataFrame({"sha256": list("abcdef"), "sandbox_score": [8, 7, 3, 10, 9, 10]})
+    out = raise_by_sandbox(movement_labels(), findings)
+    assert list(out["sha256"]) == list("abcdefg")
+    got = out.set_index("sha256")
+    for sha in ("a", "d"):   # benign and undecidable, each with a band and a strong finding
+        assert got.loc[sha, "label"] == str(Label.MALICIOUS)
+        assert got.loc[sha, "grade"] == int(Grade.DIFFERENT_MODALITY)
+        assert got.loc[sha, "reason"] == got.loc[sha, "source"] == SANDBOX_REASON
+    assert tuple(got.loc["a", ["movement_label", "movement_reason"]]) == ("benign", "stayed_contested")
+    assert tuple(got.loc["d", ["movement_label", "movement_reason"]]) == ("undecidable", "below_floor")
+    before = movement_labels().set_index("sha256")
+    # b: 7 is not strong. c: 3 lowers nothing. e: positive already. f: no band at T. g: no report.
+    for sha in ("b", "c", "e", "f", "g"):
+        assert tuple(got.loc[sha, ["label", "grade", "reason", "source"]]) == tuple(
+            before.loc[sha, ["label", "grade", "reason", "source"]])
+    assert got.loc["c", "sandbox_score"] == 3 and math.isnan(got.loc["g", "sandbox_score"])
+
+
+def test_the_sandbox_raise_refuses_a_file_with_two_findings():
+    findings = pd.DataFrame({"sha256": ["a", "a"], "sandbox_score": [9, 3]})
+    with pytest.raises(pd.errors.MergeError):
+        raise_by_sandbox(movement_labels(), findings)
+

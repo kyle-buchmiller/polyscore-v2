@@ -23,6 +23,7 @@ from .config import (
     LABEL_GROWTH,
     LABEL_MIN_BOTH,
     LABEL_MIN_DEFINITE,
+    LABEL_SANDBOX_SCORE,
 )
 
 
@@ -277,6 +278,37 @@ def label_rows(artifacts: Iterable[str], pieces: Iterable[pd.DataFrame]) -> list
     no_scan = {"label": str(Label.UNDECIDABLE), "grade": int(Grade.TIME_SEPARATED),
                "reason": "no_label_scan_assertions"}
     return [found.get(sha) or {"sha256": sha, **no_scan} for sha in order]
+
+
+#: What a label reads as its reason and its source when the sandbox raised it.
+SANDBOX_REASON = "sandbox"
+
+
+def raise_by_sandbox(labels: pd.DataFrame, findings: pd.DataFrame, *,
+                     strong: int = LABEL_SANDBOX_SCORE) -> pd.DataFrame:
+    """The label table with the sandbox as a second source of the answer, one way only
+    (estimand SS3, decisions/0023).
+
+    A file whose report scores `strong` or more is MALICIOUS at grade 2, a different
+    modality, unless the movement rule already put it in the positive class. A lower
+    score changes nothing, and neither does the absence of a report: a quiet detonation
+    is not evidence of a clean file. A file with no band at T stays as it was, because
+    every reading is per band.
+
+    `findings` holds `sha256` and `sandbox_score`, one row per file. The result keeps
+    what the movement rule said in `movement_label` and `movement_reason`, carries
+    `sandbox_score`, and a raised row reads reason and source `sandbox`.
+    """
+    out = labels.merge(findings[["sha256", "sandbox_score"]], on="sha256", how="left", validate="one_to_one")
+    out["movement_label"], out["movement_reason"] = out["label"], out["reason"]
+    if "source" not in out:
+        out["source"] = "label_scan"
+    banded = out["band_t"].notna() if "band_t" in out else pd.Series(False, index=out.index)
+    raised = (out["sandbox_score"] >= strong) & ~is_positive(out["label"]) & banded
+    out.loc[raised, "label"] = str(Label.MALICIOUS)
+    out.loc[raised, "grade"] = int(Grade.DIFFERENT_MODALITY)
+    out.loc[raised, ["reason", "source"]] = SANDBOX_REASON
+    return out
 
 
 @dataclass(frozen=True)

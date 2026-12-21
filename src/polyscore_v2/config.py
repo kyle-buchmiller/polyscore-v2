@@ -16,7 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 #: Bumped whenever specs/01-estimand.md sections 1-11 change; stamped onto every artefact
 #: a stage writes, so a result can always be traced to the rules it was produced under.
 #: The change log is the version table at the foot of specs/01-estimand.md
-ESTIMAND_VERSION = 10
+ESTIMAND_VERSION = 11
 
 #: --- estimand SS9: sampling design -------------------------------------------
 #: Target share of the draw per stratum, keyed by the name stage 01 writes into the
@@ -65,6 +65,9 @@ LABEL_GROWTH = 0.15
 #: verdicts; a clean reading on fewer is `undecidable / thin_clean`.
 LABEL_CLEAN_MAX = 0.1
 LABEL_CLEAN_MIN_DEFINITE = 10
+#: The lowest sandbox score that makes a file malicious whatever the movement rule said
+#: (decisions/0023). A lower score, like no report, changes nothing.
+LABEL_SANDBOX_SCORE = 8
 
 #: --- estimand SS8: the gate, read per band at T ----------------------------------
 #: Baseline 3 inside this range in the contested band is the proceed condition (with the

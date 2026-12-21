@@ -172,6 +172,22 @@ The positive class is unchanged for a file that reaches consensus. What changes 
 negative class in the contested region, from "went clean", which does not happen within
 the horizon, to "did not converge", which the horizon can show. The grade stays 1.
 
+### A sandbox report can raise the label
+
+Where the platform detonated a file, its report is evidence of a different kind: what the
+file did, not what an engine said of it. The label reads that report **one way**
+([`0023`](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md)). A report that scores
+`LABEL_SANDBOX_SCORE` or more, which is 8 on the sandbox's scale of 1 to 10, makes the
+file `malicious` at grade 2 with reason `sandbox`, unless the movement rule already put
+it in the positive class. A lower score changes nothing and neither does the absence of a
+report: on the hand-checked slice every decided file that scored 8 or more was malicious
+or unwanted, and so were four in five of the files that scored lower. A file with no band
+at T stays as it was.
+
+The sandbox is an answer here and never an input. A run labelled this way carries no
+column read from a detonation report, so §3's answer still comes from somewhere the
+inputs did not.
+
 Full taxonomy, the fold map and the rate denominators in
 [`03-labels.md`](./03-labels.md#Labels).
 
@@ -595,7 +611,7 @@ short named list — never the document. And 30M rows is past what pandas handle
 comfortably: stage 04 pivots with arrow in artifact-keyed chunks rather than loading the
 matrix whole.
 
-**Estimand version:** `10` · frozen 2026-12-18 · unsigned
+**Estimand version:** `11` · frozen 2026-12-20 · unsigned
 
 | Version | Change |
 |---|---|
@@ -609,6 +625,7 @@ matrix whole.
 | 8 (2026-11-18) | §10 memory images are out of the training population; on-disk variants of one program stay — [`0017`](../decisions/0017-memory-images-are-not-training-material.md) |
 | 9 (2026-12-16) | §5 the split is by scoring moment alone; a family may sit in more than one fold, and the test fold is read twice — [`0019`](../decisions/0019-the-split-is-by-date-alone.md) |
 | 10 (2026-12-18) | §3 `unwanted` counts as malicious in the training target; `undecidable` stays rate-only — [`0020`](../decisions/0020-unwanted-counts-as-malicious.md) |
+| 11 (2026-12-20) | §3 a sandbox report scoring 8 or more makes the file malicious; a lower score changes nothing — [`0023`](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md) |
 
 **No results have been produced under any version**, so no version bump here has
 invalidated anything. That stops being true the moment stage 09 runs once.

@@ -49,8 +49,10 @@ is grade 3 — while the grade-1 path below already exists and costs nothing. Co
 and contractual exposure is discussed in [`0006`](../decisions/0006-stratified-sampling-with-recorded-inclusion-probabilities.md);
 the methodological objection stands on its own without it.
 
-Note: Only two things raise the grade, and both are internal: **detonation** (grade 2, gated
-on R1) and **adjudication** (grade 3, gated on R3).
+Note: Only two things raise the grade, and both are internal: **detonation** (grade 2) and
+**adjudication** (grade 3, gated on R3). Detonation is read in one direction today: a
+strong finding raises a label ([below](./03-labels.md#A-strong-sandbox-finding-raises-the-label)). A detonation that clears a file
+stays gated on R1.
 
 ## Taxonomy
 
@@ -179,6 +181,52 @@ coverage delta is recoverable per row and should be reported alongside the churn
    retraction; a longer horizon may change that.
 6. **Carve out a gold slice** — even 200 files, hand-adjudicated against estimand §3,
    drawn **at random** rather than from the interesting end.
+7. **Let a strong sandbox finding raise the label**, and let a quiet one change nothing
+   ([`0023`](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md)). The next section is the rule.
+
+## A strong sandbox finding raises the label
+
+The movement rule reads the same engines twice, so it cannot see what they never saw. A
+detonation report is the one other answer the platform already holds for many files, and
+it is grade 2: a different modality. The label reads it **one way** ([`0023`](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md)).
+
+| The report | What it does to the label |
+|---|---|
+| scores 8 or more | `malicious`, grade 2, reason and source `sandbox`, unless the movement rule already made the file `malicious` or `unwanted` |
+| scores under 8 | nothing |
+| does not exist | nothing |
+
+The asymmetry is the evidence, not a caution added to it. On the hand-checked files of
+run `forced-c` that hold a report and a decided verdict, with `unwanted` counted as
+malicious:
+
+| Sandbox score | Files | Malicious or unwanted | Benign | Movement rule right |
+|---|---|---|---|---|
+| 8 or more | 71 | 71 | 0 | 45 |
+| under 8 | 92 | 73 | 19 | 55 |
+
+A sample that does not show itself in a sandbox looks the same as a clean file, so a low
+score would relabel four files in five wrongly if it were allowed to clear them. Over the
+same 163 files the movement rule alone matches the hand verdict on 100, a sandbox that
+decides both ways on 90, and a sandbox that can only raise on 126.
+
+What the rule keeps and what it refuses:
+
+- **The movement rule's own answer stays in the row,** as `movement_label` and
+  `movement_reason`, beside `sandbox_score`. A raised row can be found and undone.
+- **The sandbox is never an input in the same run.** No column of the feature matrix reads
+  a detonation report, so the answer does not restate the features.
+- **A raised row is `malicious`.** The sandbox does not tell `unwanted` from `malicious`,
+  so the `unwanted` share is read over the rows the movement rule labelled.
+- **A file with no band at T is not raised.** Every reading is per band, and the label
+  table takes the band from the movement rule's evidence.
+
+Three limits travel with it. The reach is uneven: only a detonated file can be raised,
+and detonation follows an engine naming a family
+([`06-signals.md`](./06-signals.md#Signals-and-the-combiner) § 5, problem 1). The score is a vendor aggregate that
+moves when the vendor's rules do, so stage 03a records report years and analyzer versions.
+And the slice that tested the rule also chose it, with 19 benign files on the side that
+matters most, so the second hand-checked slice is the check that is owed.
 
 ## Why the gold slice matters more than its size suggests
 

@@ -40,7 +40,8 @@ types and will not silently turn a hash into a number.
 | `01_extract.py` (01a) | Postgres | `data/base/<window>.parquet`, `.assertions.parquet`, `.control.parquet` (pending) + manifest | sqlalchemy, psycopg, pandas, pyarrow |
 | `01b_draw.py` | base | `data/runs/<run_id>/cohort.parquet` + manifest | pandas, pyarrow |
 | `02_compose.py` | base (+ one run's cohort) | `data/reports/composition_<window>[_<run_id>].txt` | pandas |
-| `03_label.py` | run cohort + the base's assertions | `data/runs/<run_id>/labels.parquet`, `labels.report.txt` | pandas |
+| `03a_sandbox_findings.py` | run cohort, the pool's day files | `data/runs/<run_id>/sandbox_findings.parquet` (+ manifest) | pandas, the `zstd` CLI |
+| `03_label.py` | run cohort + the base's assertions (+ 03a's sandbox findings) | `data/runs/<run_id>/labels.parquet`, `labels.report.txt` | pandas |
 | `03b_gold_draw.py` | run cohort + labels; with `--continues`, the earlier run's and its gold draw | `data/gold/<run_id>/draw.parquet` (+ manifest), `review.csv`, `hashes.txt`; with `--continues`, `new_hashes.txt` | pandas |
 | `03c_gold_import.py` | the adjudicator's verdict table + the gold draw's sheet | `data/gold/<run_id>/verdicts.parquet` (+ manifest) | pandas |
 | `03d_static_block.py` | run cohort, the pool's day files, the local signature read's records, optionally the resources pull's day files | `data/runs/<run_id>/static_block.parquet` (manifest carries the column vocabulary) | pandas, numpy, the `zstd` CLI |
@@ -226,6 +227,14 @@ neighbouring band, which would silently change the draw. No modelling. **Read it
 the real sample size is 200 and treating 10,000 as meaningful is a mistake that will
 propagate into every confidence interval.
 
+**03a · sandbox findings.** Read, for each cohort file the pool holds a scored detonation
+report for, what the sandbox found ([`0023`](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md)): the
+score, whether a family was named, the report's day and the analyzer's version. One row
+per file, and a file reported twice stops the stage. The manifest counts the reports by
+score, by year and by version. The table feeds stage 03 and nothing else: stage 04 does
+not read it, because the sandbox is an answer in such a run and never an input. The reader
+is `src/polyscore_v2/sandbox.py`.
+
 **03 · label.** Apply the [`03-labels.md`](./03-labels.md#Labels) rules at the label scan:
 `labels.label_by_movement`, the movement rule of estimand §3
 ([`0016`](../decisions/0016-convergence-label-and-within-band-gate.md)), which
@@ -240,9 +249,14 @@ and `thin_clean` for `undecidable`, `no_label_scan_assertions` when the base hol
 label scan. A `provisional` flag marks the `stayed_contested` negatives, and **`band_t`**
 — the band the file's malicious share at T falls in: `clean`, `contested`,
 `leaning_malicious`, `consensus_malicious` — is written beside the label, because §6's
-metric and §8's gate are read per band. Keep `undecidable` and `unwanted` rows in the file
+metric and §8's gate are read per band. Keep `undecidable` rows in the file
 but flagged, so they are excluded from training and still counted in the report, which
-also tabulates the labels by band.
+also tabulates the labels by band. With `--sandbox-findings`, stage 03a's table,
+`labels.raise_by_sandbox` then applies [`0023`](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md):
+a file whose report scores `LABEL_SANDBOX_SCORE` or more becomes `malicious` at grade 2
+with reason and source `sandbox`, unless it is already in the positive class or has no
+band at T. The row keeps `movement_label`, `movement_reason` and `sandbox_score`, and the
+report says how many files were raised, from which label and in which band.
 
 **Report the change decomposition**, via `labels.decompose_change`: flips, retractions,
 joined, left, and the turnover rate. The churn rate (§4) and the retraction signal are
