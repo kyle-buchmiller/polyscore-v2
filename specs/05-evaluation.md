@@ -83,6 +83,10 @@ the pipeline holds:
   `malicious` and `benign` ones enter, cannot fill the bins of one, so stage 08 stays
   provisional until a larger adjudicated set exists.
 - **Every look is logged** to `reports/gold_access.log`, as the test split's are.
+- **A slice inside the test fold is read with it.** Its files' scores leave stage 09 at the
+  one opening, and stage 07c reads the slice from them, on the models the fold was opened
+  for ([`0026`](../decisions/0026-a-gold-slice-inside-the-test-fold.md)). The look is logged with the slice like any other. Until the fold
+  is opened, that run cannot read the slice.
 - **A side run decides nothing.** Another run's refits read against this slice, and the
   same reading with each gold file's family held out of its training folds, are dated side
   runs of stage 07c. They are written beside the reading and logged with the slice. A wider

@@ -37,8 +37,16 @@ missing file. --check runs all of that, prints what would be read, and stops the
 the spread -- AUC, per-artifact score MAD, pairwise Spearman. The spec's shared set is
 the forced validation tranche; until it exists this fold stands in, and the report says so.
 
-Reads : data/runs/<run_id>/models/* + splits/test[_random].parquet
-Writes: data/runs/<run_id>/reports/evaluation.txt (+ .json), reliability.png, test_access.log
+--gold r1 ...: the gold slices of the named runs whose files are test rows of this run. The
+score each model gives those files at this opening is written to
+reports/test_scores_<slice>.parquet, with no label, and stage 07c reads the slice from it: a
+slice inside the test fold is read with the fold, in the one opening. Before the opening the
+stage counts the slice's files among the test rows, on the two `sha256` columns alone.
+
+Reads : data/runs/<run_id>/models/* + splits/test[_random].parquet; with --gold, the `sha256`
+        column of data/gold/<slice>/draw.parquet
+Writes: data/runs/<run_id>/reports/evaluation.txt (+ .json), reliability.png, test_access.log;
+        with --gold, test_scores_<slice>.parquet
 
 Contract: specs/04-pipeline.md (09 · evaluate), specs/05-evaluation.md.
 """
@@ -58,6 +66,8 @@ import pyarrow.parquet as pq
 
 from polyscore_v2.calibration import Combiner
 from polyscore_v2.config import settings
+from polyscore_v2.gold import rows_of_slice
+from polyscore_v2.io import write_snapshot
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.metrics import (
     auc,
@@ -72,7 +82,7 @@ from polyscore_v2.metrics import (
     reliability,
 )
 from polyscore_v2.modelling import design, raw_score
-from polyscore_v2.runs import load_run, read_manifest, same_split
+from polyscore_v2.runs import fresh, load_run, read_manifest, same_split
 
 log = configure()
 
@@ -96,6 +106,9 @@ def main() -> None:
     ap.add_argument("--check", action="store_true",
                     help="run every check that needs no test row, print what would be read, and stop: "
                          "the test set is not opened")
+    ap.add_argument("--gold", nargs="*", default=[], metavar="RUN",
+                    help="gold slices whose files are test rows of this run: the score each model gives "
+                         "them at this opening is written for stage 07c")
     a = ap.parse_args()
     run = load_run()
     closed = " The test set was not opened."
@@ -131,6 +144,20 @@ def main() -> None:
     headline = next((key for key in HEADLINE if key in calibrators), None)
     comb_json = json.loads((models_dir / "combiner.json").read_text())
     combiner = Combiner(weights=comb_json["weights"], provisional=comb_json["provisional"])
+    slices = {}
+    for slice_id in a.gold:
+        draw_path = settings.path("gold", slice_id) / "draw.parquet"
+        if not draw_path.exists():
+            raise SystemExit(f"no gold draw at {draw_path}.{closed}")
+        slices[slice_id] = (set(pd.read_parquet(draw_path, columns=["sha256"])["sha256"]),
+                            read_manifest(draw_path).get("content_sha256"))
+    in_fold = {}
+    if slices:   # membership alone, on the `sha256` column, as 07b and 07c read it
+        test_files = set(pd.read_parquet(test_path, columns=["sha256"])["sha256"])
+        in_fold = {s: len(files & test_files) for s, (files, _) in slices.items()}
+        absent = sorted(s for s, n in in_fold.items() if not n)
+        if absent:
+            raise SystemExit(f"no file of the gold slice of {absent} is a test row of this run.{closed}")
     if a.check:
         log_path = run.dir / "reports" / "test_access.log"
         print("\n".join([
@@ -141,6 +168,8 @@ def main() -> None:
                                      for key in bundles),
             "  second reading on: " + "; ".join(NOT_IN[m] for m in markers),
             f"  reliability diagram for: ({headline})" if headline else "  no reliability diagram",
+            *[f"  gold slice of {s}: {in_fold[s]} of its {len(files)} files are test rows; their scores "
+              "would be written for 07c" for s, (files, _) in slices.items()],
             "  test rows per band at T, as 05 counted them: " + json.dumps(dealt.get("test_by_band"))]))
         return
 
@@ -210,6 +239,17 @@ def main() -> None:
         if fold is test:
             L.append(second("models", key, s, seen_by[key]))
 
+    gold_lines = []
+    for slice_id, (files, draw_hash) in slices.items():   # a slice in the fold is read with it, by 07c
+        model_scores = {key: s for key, (fold, s) in scores.items() if fold is test}
+        kept = rows_of_slice(test, model_scores, files, keep=markers)
+        path = fresh(run.dir / "reports" / f"test_scores_{slice_id}.parquet", overwrite=True)
+        write_snapshot(kept, path, stage="09_evaluate", run_id=run.run_id, split_id=split, slice=slice_id,
+                       draw_content_sha256=draw_hash, models=list(model_scores), test_access=n_access)
+        out.setdefault("gold_slices", {})[slice_id] = {"files": len(files), "test_rows": int(len(kept))}
+        gold_lines.append(f"gold slice of {slice_id}: the scores of its {len(kept)} test rows of "
+                          f"{len(files)} files -> reports/{path.name}, for stage 07c")
+
     L.append("")
     if "band_t" in test.columns:
         out["refit_minus_tuned"] = {}
@@ -265,6 +305,7 @@ def main() -> None:
         L.append("  AUC per run: " + ", ".join(f"{k}={fmt(v).strip()}" for k, v in aucs.items()))
         L.append(f"  AUC spread {fmt(out['stability']['auc_spread'])}   score MAD {fmt(out['stability']['score_mad_pairwise_mean'])}   Spearman {fmt(out['stability']['spearman_pairwise_mean'])}")
 
+    L += gold_lines
     text = "\n".join(L) + "\n"
     (run.dir / "reports" / "evaluation.txt").write_text(text)
     (run.dir / "reports" / "evaluation.json").write_text(json.dumps(out, indent=2, default=str))

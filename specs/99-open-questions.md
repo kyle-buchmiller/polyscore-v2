@@ -243,13 +243,12 @@ only access.
   and the two are compared. The split by date alone
   ([0019](../decisions/0019-the-split-is-by-date-alone.md)) does not change this: the gap
   passes a one-month window's end under any forward split.
-- **The gold slice of a pool run split by date sits in its test fold.** The 200 gold files
-  of `forced-c` were first seen in the pilot month, after the pool's test cut. Stage 07c
-  scores gold files out of fold among the rows outside the test fold, and stops when a gold
-  file is a test row. A slice drawn across the pool's dates, the blind `pool-a` draw
-  included, has files on both sides of the cut and stops the stage the same way. Open: read
-  them inside stage 09's one opening, scored by the frozen models, or keep adjudicated files
-  out of the test fold by rule.
+- **A gold slice with files on both sides of a date cut.** A slice that lies inside the
+  test fold is read with the fold ([`0026`](../decisions/0026-a-gold-slice-inside-the-test-fold.md)). A slice drawn across the pool's dates,
+  the blind `pool-a` draw included, has files on both sides of the cut, and stage 07c stops
+  on it. Open: read its two parts apart, the test rows from the test read and the rest out
+  of fold, as two numbers that are not pooled, or draw later slices from one side of the
+  cut.
 - **The family key of the second reading.** Stage 09 reads the test fold a second time on
   the rows whose family is not in train
   ([0019](../decisions/0019-the-split-is-by-date-alone.md)), and the family is the modal
@@ -367,10 +366,8 @@ only access.
   where scores from models fitted before the row's date would be nearer to use, at a fit
   of the trees per month; the settings are the ones validate chose for a fit of 768,766
   rows on run `pool-e`, where the refit has 910,794, and whether it wants more trees is
-  unchecked; the label horizon is kept as a gap, although the pool's labels came in months
-  after it, and on `pool-e` that leaves the 50,163 latest rows out of the fit; and the gold
-  slice's files are test rows, to be read in the same opening, which stage 09 does not do
-  yet.
+  unchecked; and the label horizon is kept as a gap, although the pool's labels came in months
+  after it, and on `pool-e` that leaves the 50,163 latest rows out of the fit.
 - **One fit or several.** Three fits of the trees averaged beat any one of them
   ([`0024`](../decisions/0024-bounded-leaves-and-a-wider-tree-search.md)). Open: whether
   the served model is an average, which every stage that loads a model would then load.

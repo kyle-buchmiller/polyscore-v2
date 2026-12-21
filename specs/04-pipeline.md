@@ -50,10 +50,10 @@ types and will not silently turn a hash into a number.
 | `06_baselines.py` | splits (not test) | `data/runs/<run_id>/reports/baselines.txt` (+ `.json`) | scikit-learn |
 | `07_train.py` | train + validate (+ random) | `data/runs/<run_id>/models/{a,b,c,b_random,b_verdicts}.joblib`, `models.manifest.json` | scikit-learn, lightgbm |
 | `07b_noise_band.py` | features + labels (minus the test fold's rows) + 07's parameters | `data/runs/<run_id>/reports/noise_band.txt` (+ `.json`) | scikit-learn, lightgbm |
-| `07c_gold.py` | the gold draw + its verdicts, features + labels, 07's parameters (+ a program table, 00b's `bytes.jsonl` or 00d's `frame.parquet`) | `data/runs/<run_id>/reports/gold.txt` (+ `.json`), `gold_scores.parquet`; `gold_access.log` of the run the slice was drawn from | scikit-learn, lightgbm |
+| `07c_gold.py` | the gold draw + its verdicts, features + labels, 07's parameters (+ a program table, 00b's `bytes.jsonl` or 00d's `frame.parquet`; for a slice inside the test fold, the scores 09 wrote for it) | `data/runs/<run_id>/reports/gold.txt` (+ `.json`), `gold_scores.parquet`; `gold_access.log` of the run the slice was drawn from | scikit-learn, lightgbm |
 | `07d_refit.py` | train + validate, 07's models and parameters | `data/runs/<run_id>/models/{b,c}_refit.joblib`, `refit_oof.parquet`, `refit.manifest.json`, `reports/refit.txt` | scikit-learn, lightgbm |
 | `08_calibrate.py` | validate + models (+ 07d's out-of-fold scores) | `data/runs/<run_id>/models/calibrator_<key>.joblib`, `combiner.json`, `calibration.manifest.json` | scikit-learn |
-| `09_evaluate.py` | models + calibrators + combiner + **test** | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log` | scikit-learn, matplotlib |
+| `09_evaluate.py` | models + calibrators + combiner + **test** (+ the `sha256` column of a gold draw) | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log`, `test_scores_<slice>.parquet` for a gold slice inside the fold | scikit-learn, matplotlib |
 
 Every stage from 03 on reads through `runs.load_run`, which verifies the run's cohort
 against its base by content hash, and writes once (`--overwrite` is the deliberate
@@ -587,6 +587,19 @@ never over it.
   from the reading means something only beyond the spread over the repeats, which both
   reports print.
 
+**A slice inside the test fold is read with the fold**
+([`0026`](../decisions/0026-a-gold-slice-inside-the-test-fold.md)). When every gold file is a test row of the run at hand, nothing is refit.
+A scorer's number is taken on the score the model gave the file when stage 09 opened the
+fold with `--gold <slice>`: (b) and (c) as 07 fitted them and as 07d refitted them, beside
+the count and the incumbent. The stage stops, and logs no look, until those scores exist,
+and when they were written from another split or another draw or lack a file of the slice.
+No repeat stands behind a number here, so the line over the repeats is not printed, and the
+intervals are the two bootstraps as before. A model may have trained on an earlier file of
+a gold file's program, as it would in use, and the report counts the files whose family the
+train fold and the refit rows hold. `--hold-family` has no folds to act on and is refused.
+The three files are written as `gold_<slice>_test`. A slice with files on both sides of the
+test cut stops the stage, since no one reading holds both.
+
 **07d · refit.** Fit (b) and (c) again, at the parameters 07 tuned, on the refit rows 05
 marked, and save each beside the tuned model, as `(b_refit)` and `(c_refit)`
 ([`0025`](../decisions/0025-the-test-fold-is-read-on-the-refit.md)). 07's models learn from
@@ -670,6 +683,15 @@ calibrator and the combiner are loaded before the fold as well, so the one openi
 stop on a missing file. `--check` runs all of this, prints what would be read, and stops:
 the fold is not opened and no access is logged.
 
+**A gold slice inside the fold leaves with its scores** ([`0026`](../decisions/0026-a-gold-slice-inside-the-test-fold.md)). `--gold <run>`
+names a slice whose files are test rows. Before the opening the stage counts the slice's
+files among the test rows, on the `sha256` column of the draw and of the test file and
+nothing else, and exits when none is one. At the opening it writes
+`reports/test_scores_<slice>.parquet`: one row per file of the slice in the fold, with its
+family markers and the raw score of every model read on the temporal fold. No label and no
+verdict is in it. Stage 07c reads the slice from that file, so one opening serves both
+readings.
+
 ## Running
 
 Every stage is a `make` target (`make help` lists them with the run's settings). The
@@ -681,7 +703,8 @@ names the byte reader's records); the run targets — `draw`, `compose`, `label`
 finish. Both deliberately stop before stage 09: `make evaluate` is invoked by hand, once,
 after the model, calibrator and combiner are all frozen — see
 [`05-evaluation.md`](./05-evaluation.md#Evaluation). `make evaluate-check` is the same stage
-with `--check`: it opens nothing, and is run before that. The run is named by `POLYSCORE_RUN_ID`,
+with `--check`: it opens nothing, and is run before that. `EVALUATE_FLAGS=--gold <run>` names a
+gold slice inside the test fold for both. The run is named by `POLYSCORE_RUN_ID`,
 `POLYSCORE_COHORT_SIZE`, `POLYSCORE_RANDOM_SEED` and `POLYSCORE_BASE_SNAPSHOT`;
 `BASELINES_FLAGS`, `CALIBRATE_FLAGS` and `OVERWRITE` carry the flags the stages explain.
 Measured 2026-10-06: a second run id from the same base reproduces the first byte for

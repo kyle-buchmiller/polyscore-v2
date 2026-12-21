@@ -7,7 +7,7 @@ filled back up at random. see specs/04-pipeline.md § Stage contracts
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -164,6 +164,38 @@ def with_family(program: pd.Series, family: pd.Series, gold_rows: np.ndarray) ->
     named = family.where(family.notna() & (family != ""))
     carried = set(named.iloc[gold_rows].dropna())
     return joined([program, named.where(named.isin(carried))])
+
+
+def rows_of_slice(test: pd.DataFrame, scores: Mapping[str, np.ndarray], files: Collection[str],
+                  keep: Sequence[str] = ()) -> pd.DataFrame:
+    """The test rows that are files of a gold slice, each with the score every model gave it when
+    the fold was opened: `sha256`, the `keep` columns, one column per model.
+    see specs/04-pipeline.md § Stage contracts"""
+    rows = test["sha256"].isin(set(files)).to_numpy()
+    out = test.loc[rows, ["sha256", *keep]].reset_index(drop=True)
+    for key, score in scores.items():
+        out[key] = np.asarray(score, dtype="float64")[rows]
+    return out
+
+
+def scores_for_slice(scored: pd.DataFrame, manifest: Mapping, *, split_id: str | None,
+                     draw_hash: str | None, files: Sequence[str]) -> pd.DataFrame:
+    """A slice's scores from the test read, one row per file in the slice's order. Raises ValueError
+    unless they were written from this split and for this draw, and hold every file once."""
+    if manifest.get("split_id") != split_id:
+        raise ValueError(f"written from split {manifest.get('split_id')}, and splits/ holds {split_id}")
+    if manifest.get("draw_content_sha256") != draw_hash:
+        raise ValueError("written for another draw of the slice")
+    models = list(manifest.get("models") or [])
+    if not models:
+        raise ValueError("names no model")
+    if scored["sha256"].duplicated().any():
+        raise ValueError("holds a file twice")
+    out = scored.set_index("sha256").reindex(list(files))
+    short = int(out[models].isna().any(axis=1).sum())
+    if short:
+        raise ValueError(f"{short} of the slice's {len(out)} files have no score")
+    return out.reset_index()
 
 
 def resamples(strata: np.ndarray, clusters: np.ndarray, n: int, rng: np.random.Generator, *,

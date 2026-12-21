@@ -52,4 +52,5 @@ than one that records being right.
 | [0022](./0022-resource-columns-join-the-static-block.md) | Resource columns join the static block as an optional group | Accepted |
 | [0023](./0023-a-strong-sandbox-finding-raises-the-label.md) | A strong sandbox finding raises the label, one way only (amends estimand §3) | Accepted |
 | [0024](./0024-bounded-leaves-and-a-wider-tree-search.md) | Tree leaves are bounded and the trees are sized by a wider search | Accepted |
-| [0025](./0025-the-test-fold-is-read-on-the-refit.md) | The test fold is read on the model refitted through the validate window, a horizon short of it (amends estimand §5) | Proposed |
+| [0025](./0025-the-test-fold-is-read-on-the-refit.md) | The test fold is read on the model refitted through the validate window, a horizon short of it (amends estimand §5) | Accepted |
+| [0026](./0026-a-gold-slice-inside-the-test-fold.md) | A gold slice inside the test fold is read from the scores of the one opening | Accepted |

@@ -23,6 +23,8 @@ from polyscore_v2.gold import (
     measure,
     pools,
     resamples,
+    rows_of_slice,
+    scores_for_slice,
     shares,
     verdict_rows,
     with_family,
@@ -392,3 +394,51 @@ def test_an_empty_cell_gets_the_exact_bound_and_no_interval_read_the_other_way()
         assert all(np.isnan(by_file[key]))
     untouched = f"share|accrued|{MAL}"
     assert by_file[untouched] == stuck[untouched] and 0 < point[untouched] < 1
+
+
+def _opened() -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
+    test = pd.DataFrame({"sha256": ["a", "b", "c", "d"], "family_in_train": [True, False, True, False],
+                         "y": [1, 0, 1, 0]})
+    return test, {"c": np.array([0.1, 0.2, 0.3, 0.4]), "c_refit": np.array([1.0, 2.0, 3.0, 4.0])}
+
+
+def test_the_test_rows_of_a_slice_carry_the_score_each_model_gave_them():
+    test, scores = _opened()
+    got = rows_of_slice(test, scores, {"d", "b", "not a test row"}, keep=["family_in_train"])
+    assert list(got.columns) == ["sha256", "family_in_train", "c", "c_refit"]   # no label leaves the fold
+    assert got["sha256"].tolist() == ["b", "d"]
+    assert got["c"].tolist() == [0.2, 0.4]
+    assert got["c_refit"].tolist() == [2.0, 4.0]
+    assert got["family_in_train"].tolist() == [False, False]
+
+
+def test_the_scores_of_a_slice_come_back_in_the_order_of_its_files():
+    test, scores = _opened()
+    scored = rows_of_slice(test, scores, {"b", "d"})
+    manifest = {"split_id": "s1", "draw_content_sha256": "h1", "models": ["c", "c_refit"]}
+    got = scores_for_slice(scored, manifest, split_id="s1", draw_hash="h1", files=["d", "b"])
+    assert got["sha256"].tolist() == ["d", "b"]
+    assert got["c_refit"].tolist() == [4.0, 2.0]
+
+
+@pytest.mark.parametrize(("change", "files", "message"), [
+    ({"split_id": "s2"}, ["b", "d"], "written from split s2"),
+    ({"draw_content_sha256": "h2"}, ["b", "d"], "another draw"),
+    ({"models": []}, ["b", "d"], "names no model"),
+    ({}, ["b", "d", "a"], "1 of the slice's 3 files have no score"),
+])
+def test_scores_of_another_split_or_draw_or_short_of_a_file_are_refused(change, files, message):
+    test, scores = _opened()
+    scored = rows_of_slice(test, scores, {"b", "d"})
+    manifest = {"split_id": "s1", "draw_content_sha256": "h1", "models": ["c", "c_refit"]} | change
+    with pytest.raises(ValueError, match=message):
+        scores_for_slice(scored, manifest, split_id="s1", draw_hash="h1", files=files)
+
+
+def test_a_file_scored_twice_is_refused():
+    test, scores = _opened()
+    scored = rows_of_slice(test, scores, {"b", "d"})
+    twice = pd.concat([scored, scored.iloc[:1]], ignore_index=True)
+    manifest = {"split_id": "s1", "draw_content_sha256": "h1", "models": ["c", "c_refit"]}
+    with pytest.raises(ValueError, match="holds a file twice"):
+        scores_for_slice(twice, manifest, split_id="s1", draw_hash="h1", files=["b", "d"])

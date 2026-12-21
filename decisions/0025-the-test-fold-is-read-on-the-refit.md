@@ -1,6 +1,6 @@
 # 0025 — The test fold is read on the model refitted through the validate window
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Affects:** `specs/01-estimand.md` (§5, version 12), `specs/04-pipeline.md` (05, 07d, 08
   and 09), `specs/05-evaluation.md`, `specs/13-rescan-pool.md` (Pool runs),
@@ -170,5 +170,5 @@ the gap rows, per band at T:
   difference.
 - **The costs are small.** Stage 07d takes 11 minutes on the pool, and stage 09 took two
   on the rehearsal.
-- **Not built: the gold slice inside the opening.** Its files are test rows of a pool run,
-  so stage 07c stops on them, and stage 09 does not read verdicts.
+- **The gold slice is read in the same opening.** Its files are test rows of a pool run,
+  and [0026](./0026-a-gold-slice-inside-the-test-fold.md) says how.

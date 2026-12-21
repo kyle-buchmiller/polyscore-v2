@@ -304,3 +304,9 @@ tunes on. Stage 07 chose 31 leaves by 1000 trees there, and the refit ends on 20
 - **The rehearsal flatters the refit.** The pool's change in 2025 falls inside its validate
   window, its tuned model is nine months stale on the fold's first day where the real one
   is four and a half, and its test fold is most of the fold that chose the settings.
+- **The gold reading was rehearsed on a stand-in.** The 200 adjudicated files are test rows
+  of `pool-e`, so they are read with the fold ([0026](../decisions/0026-a-gold-slice-inside-the-test-fold.md)). On the rehearsal, 200
+  contested files of its test fold were given made-up verdicts, stage 09 wrote their scores
+  at a second opening, which reproduced the first to the digit, and stage 07c read the slice
+  from them. The stand-in was then removed. On `pool-e` the dry check counts all 200 files
+  of `forced-c`'s slice among the test rows.

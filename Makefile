@@ -39,6 +39,9 @@ GOLD_IMPORT_FLAGS ?=
 GOLD_READ_FLAGS ?=
 # CALIBRATE_FLAGS=--provisional until grade-3 labels exist
 CALIBRATE_FLAGS ?= --provisional
+# EVALUATE_FLAGS=--gold <run> when that run's gold slice lies inside the test fold: evaluate writes the
+# slice's scores at its one opening, and `make gold GOLD_READ_FLAGS="--slice <run> ..."` reads the slice from them
+EVALUATE_FLAGS  ?=
 # OVERWRITE=--overwrite to replace a stage's outputs; they are written once on purpose
 OVERWRITE       ?=
 # RUN=<id> makes `make compose` report that run beside the base
@@ -185,10 +188,10 @@ calibrate:  ## step 11: fit the calibrator and the combiner (CALIBRATE_FLAGS=--p
 	$(PY) pipeline/08_calibrate.py $(CALIBRATE_FLAGS)
 
 evaluate-check:  ## step 12, dry: every check evaluate makes before it opens the test set, and nothing more
-	$(PY) pipeline/09_evaluate.py --check
+	$(PY) pipeline/09_evaluate.py --check $(EVALUATE_FLAGS)
 
-evaluate:  ## step 12: open the test set, once -- deliberately not part of `all`
-	$(PY) pipeline/09_evaluate.py
+evaluate:  ## step 12: open the test set, once -- deliberately not part of `all` (EVALUATE_FLAGS=--gold <run>)
+	$(PY) pipeline/09_evaluate.py $(EVALUATE_FLAGS)
 
 all: draw compose-run label features split baselines train noise-band refit calibrate  ## one run end to end from an existing base, stopping before evaluate
 	@echo

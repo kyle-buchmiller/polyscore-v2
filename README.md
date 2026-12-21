@@ -182,6 +182,8 @@ make refit       # step 10d — (b) and (c) fitted again through the validate wi
 make calibrate   # step 11 — the calibrator and combiner (CALIBRATE_FLAGS=--provisional until grade-3 labels)
 make evaluate-check  # step 12, dry — every check `evaluate` makes before it opens the test set; opens nothing
 make evaluate    # step 12 — open the test set, once; deliberately NOT part of `all`
+                 # EVALUATE_FLAGS="--gold <run>" when that run's gold slice lies inside the test fold;
+                 # `make gold GOLD_READ_FLAGS="--slice <run> …"` then reads the slice from that opening
 
 make all         # draw … calibrate: one run end to end from an existing base
 make rehearsal   # pe-gate survey base compose all: the stage run of 2026-10-05, start to finish
