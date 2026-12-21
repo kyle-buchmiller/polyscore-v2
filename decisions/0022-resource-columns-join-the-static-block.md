@@ -32,27 +32,34 @@ On top of the engines alone the resource columns add +0.025 [+0.016, +0.045] and
 [+0.011, +0.030]. On top of signature and static metadata they add +0.000 [−0.001, +0.002]
 and −0.001 [−0.003, +0.001]: version information, size and section layout already say it.
 
+The first pool run under the date split carried the group, so the same question was put to
+its validate fold, five seeds averaged. The hard band reads 0.650 without the group and
+0.656 with it, +0.006 [+0.005, +0.007]. The clean band moves by −0.001 and the
+leaning-malicious band not at all.
+
 ## Decision
 
 The resource columns are a group of the static block that a run switches on with one
-argument of stage 03d. Pool runs carry them, at the project owner's direction of
-2026-12-20 and with the measurement above on record. The columns state what a table holds
-and never which blob: counts, shares of the file, entropy, kinds of content and the main
-resource language. A file with no table reads zero where its section list shows the
-analyzer parsed it, and null otherwise.
+argument of stage 03d, and pool runs leave it off. Half a point in one band does not pay
+for a third input, and the project owner chose the smaller model on 2026-12-20. The
+columns state what a table holds and never which blob: counts, shares of the file,
+entropy, kinds of content and the main resource language. A file with no table reads zero
+where its section list shows the analyzer parsed it, and null otherwise.
 
 ## Alternatives considered
 
 | Alternative | Why not |
 |---|---|
-| Leave the group out until it shows a gain | the reading the measurement supports; the group stays optional for that reason, and a test with larger trees asks the question again |
+| Carry the group in every pool run | the first pool run did, and the gain was +0.006 in the hard band and nothing elsewhere |
+| Drop the code with the columns | the pull is on disk and the reader is tested, so the question can be asked again when the model's size is chosen |
 | Count the files that share a resource | each entry carries digests of its blob, so shared icons could be counted; that is a seen-before feature, and its value at the scoring moment needs the order in which files arrived, which the pull does not give |
 | Parse resources locally, as the signature read does | not needed: unlike the signature tags, the stored table does not depend on the day the analyzer ran |
 
 ## Consequences
 
-- Stage 03d takes a third input, and a run that names it gains 30 columns. A run that does
-  not is unchanged.
-- Serving needs the same table at scoring time. The pefile analyzer produces it at intake.
+- Stage 03d takes an optional third input, and a run that names it gains 30 columns. A run
+  that does not is unchanged, and that is every pool run from `pool-d` on.
+- A served model needs the table at scoring time only if a run that carries the group is
+  the one shipped. The pefile analyzer produces it at intake.
 - The resource language is read the way the version-information language already is, as
   one of a small fitted vocabulary.
