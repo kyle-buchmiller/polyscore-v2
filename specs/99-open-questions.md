@@ -361,6 +361,16 @@ only access.
   reports, never compared with hand verdicts; the 874 pool files that score 8 or more and
   have no band at T; whether older reports, which find less, should be run again; and
   where a raised row sits in a later gold draw, whose two groups are the movement rule's.
+- **The model the test fold will be read on has not learned from the validate window.**
+  On run `pool-e` the validate rows read 0.706 in the contested band from the model fitted
+  on the earlier months, and 0.777 out of fold, from models that saw those months but not
+  the row's family ([13](./13-rescan-pool.md#Pool-runs)). Open, and owed before stage 09
+  opens the test fold: whether (c) is first refitted on train and validate together at the
+  settings validate chose, and if it is, what the calibrator is fitted on and what a family
+  not in train then means for the second reading.
+- **One fit or several.** Three fits of the trees averaged beat any one of them
+  ([`0024`](../decisions/0024-bounded-leaves-and-a-wider-tree-search.md)). Open: whether
+  the served model is an average, which every stage that loads a model would then load.
 
 ## Deferred by decision
 

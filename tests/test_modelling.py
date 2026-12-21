@@ -5,7 +5,16 @@ import pandas as pd
 import pytest
 
 from polyscore_v2.config import STRATUM_TARGETS
-from polyscore_v2.modelling import design, fit_b, fit_c, oof_scores, raw_score, training_weights
+from polyscore_v2.modelling import (
+    DETERMINISTIC,
+    LEAF_BOUNDS,
+    design,
+    fit_b,
+    fit_c,
+    oof_scores,
+    raw_score,
+    training_weights,
+)
 
 COLUMNS = ["x1", "x2"]
 TREES = {"num_leaves": 7, "n_estimators": 20, "learning_rate": 0.05, "min_child_samples": 5, "verbose": -1}
@@ -88,3 +97,35 @@ def test_a_valid_signature_never_raises_the_tree_score():
 
     assert lift(["x1", "sg_verified"]).max() <= 1e-9
     assert lift(["x1", "x2"]).max() > 0.05      # the same column under another name is learned freely
+
+
+def largest_leaf(model) -> float:
+    nodes = model.booster_.trees_to_dataframe()
+    return float(nodes.loc[nodes["left_child"].isna(), "value"].abs().max())
+
+
+def test_every_tree_fit_bounds_its_leaves_unless_the_caller_says_otherwise():
+    df = two_bands()
+    bounded = fit_c(df, COLUMNS, TREES, 1)
+    assert {k: bounded.get_params()[k] for k in LEAF_BOUNDS} == LEAF_BOUNDS
+    loose = fit_c(df, COLUMNS, {**TREES, "min_child_weight": 1e-3, "reg_lambda": 0.0}, 1)
+    assert (loose.get_params()["min_child_weight"], loose.get_params()["reg_lambda"]) == (1e-3, 0.0)
+    assert largest_leaf(bounded) < largest_leaf(loose)
+
+
+def test_two_tree_fits_of_one_seed_are_the_same_model():
+    df = two_bands()
+    X = design(df, COLUMNS, impute=False)
+    first, second = fit_c(df, COLUMNS, TREES, 1), fit_c(df, COLUMNS, TREES, 1)
+    assert {k: first.get_params()[k] for k in DETERMINISTIC} == DETERMINISTIC
+    assert np.array_equal(raw_score(first, X), raw_score(second, X))
+
+
+def test_the_first_trees_of_a_longer_fit_are_the_shorter_fit():
+    # stage 07 sizes the trees on this: one fit per shape, read at every smaller tree count
+    df = two_bands()
+    X = design(df, COLUMNS, impute=False)
+    sampled = {**TREES, "colsample_bytree": 0.5, "subsample": 0.7, "subsample_freq": 1}
+    longer, shorter = (fit_c(df, COLUMNS, {**sampled, "n_estimators": n}, 1) for n in (20, 8))
+    assert np.array_equal(longer.predict_proba(X, num_iteration=8), shorter.predict_proba(X))
+    assert not np.array_equal(longer.predict_proba(X), shorter.predict_proba(X))

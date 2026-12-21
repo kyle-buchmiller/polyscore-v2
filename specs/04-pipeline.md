@@ -427,7 +427,9 @@ indicators, and an unscaled L2 fit over them collapses every coefficient toward 
 (measured on `forced-a`: a coefficient norm of 3 × 10^-15, the model a constant with a
 residual ranking). The trees read `sg_verified` one way only: with every other column
 equal, a file whose signature is valid never scores above the same file without one
-(`modelling.MONOTONE`, [`0021`](../decisions/0021-signature-and-static-metadata-are-model-inputs.md)). Every validate AUC is printed per band at T beside the count at T.
+(`modelling.MONOTONE`, [`0021`](../decisions/0021-signature-and-static-metadata-are-model-inputs.md)). Every validate AUC is printed per band at T beside the count at T,
+and a second time on the validate rows whose family has no row in train, the reading 09
+takes on the test fold.
 **Validate is read by label gap as well.** The gap is the days from the scoring moment to
 the label scan, in buckets that begin at 0, 90, 180, 365 and 730 days. Per band at T and
 bucket, the report and the manifest give the rows and the malicious share of the train and
@@ -440,6 +442,23 @@ The fits are `modelling.fit_b` and `modelling.fit_c`, the ones 07b and 07c refit
 cohort that kept every file can be fitted with the §9 band shares as weights
 (`POLYSCORE_BAND_WEIGHTS`, [13](./13-rescan-pool.md#The-cohort)); selection on validate is
 never weighted by band, and the manifest records the scheme and each band's weight.
+**The trees are sized by a search, and their leaves are bounded**
+([`0024`](../decisions/0024-bounded-leaves-and-a-wider-tree-search.md)). The logistic fits
+try four penalties. The trees share a rate of 0.05, and each tree is grown on half the
+columns and 70% of the rows, drawn afresh (`07_train.TREE_SHAPE`). They are tried at 7 to
+127 leaves a tree, at 100 to 3000 trees, and with leaves of at least 20 or 100 rows
+(`TREE_LEAVES`, `TREE_COUNTS`, `TREE_LEAF_ROWS`). One fit per shape at the most trees is
+read on validate at every smaller count too, because the first trees of a boosted model
+are the model fitted with that many trees; the winner is refitted at its own size. The
+report names what each fit was tuned to, and says so loudly when a value sits at an end of
+the values tried, where the best may lie beyond. Every tree fit bounds its leaves
+(`modelling.LEAF_BOUNDS`): a leaf holds a summed curvature of at least 1 and its value
+carries an L2 penalty of 1. Without the bounds a leaf of rows the model is already sure of
+takes a value in the thousands, so the report prints each model's raw score range on
+validate, where a runaway shows. Every tree fit also pins the library's threading layout
+and summation order (`modelling.DETERMINISTIC`), so that two fits of one seed are the same
+model; left to itself LightGBM picks the layout by a timing test, and the fits differ in
+the last digits.
 
 Note: Prediction worth recording before the run: (b) will land close to (c), and the gap
 between (a) and (b) — an *encoding* change, not a model change — will dwarf both. If

@@ -221,3 +221,40 @@ own reading ([12](./12-api-slice-pilot.md#Runs)), where (b) read 0.331 and (c) 0
 - **The refits saw every row of the pool,** the rows after the date cuts included, so they
   are one more reason the test fold of a pool run split by date is not unseen
   ([0019](../decisions/0019-the-split-is-by-date-alone.md)).
+
+**The pool split by date, with the sandbox raising labels, 2026-12-20.** Run `pool-e` is
+the pool under estimand version 11: 1,281,276 trainable files, the engine columns beside
+the 157 signature and static columns, every row counting once, and the folds cut by first
+scan alone ([0019](../decisions/0019-the-split-is-by-date-alone.md)). Train holds 768,766
+files, 76.9% of them positive, validate 192,191 at 29.9%, and the test fold 320,319, on
+which no model has been read. The trees are the ones stage 07's search chose, 31 leaves by
+1500 trees ([0024](../decisions/0024-bounded-leaves-and-a-wider-tree-search.md)). The
+out-of-fold rows are 07b's, five repeats of five folds over train and validate together
+with families held out.
+
+| AUC | Rows | Count at T | (b) | (c) |
+|---|---|---|---|---|
+| Validate, clean | 120,245 | 0.516 | 0.698 | 0.868 |
+| Validate, contested | 16,859 | 0.547 | 0.644 | 0.706 |
+| Validate, leaning malicious | 9,687 | 0.562 | 0.693 | 0.764 |
+| Validate, contested, family not in train | 2,831 | 0.525 | 0.605 | 0.715 |
+| Validate, leaning malicious, family not in train | 823 | 0.512 | 0.639 | 0.706 |
+| Out of fold, clean | 229,401 | 0.575 | 0.777 | 0.913 |
+| Out of fold, contested | 89,478 | 0.569 | 0.705 | 0.825 |
+| Out of fold, leaning malicious | 42,289 | 0.576 | 0.734 | 0.821 |
+
+- **Every gated band clears the noise band,** and the repeats rank the files alike: (c)'s
+  contested reading spans 0.823 to 0.825, and its scores agree between repeats at a
+  Spearman of 0.992.
+- **The recent months read lower, and a model that has learned from them reads them
+  better.** The validate rows are the files first scanned from late November 2025 to early
+  April 2026. Out of fold, from models that saw those months but not the row's family, the
+  same rows read 0.777 in the contested band, 0.909 in the clean band and 0.801 in the
+  leaning-malicious band. A model fitted through the validate window has not been built,
+  and the test fold begins where the window ends.
+- **Validate chose the settings.** The tree search read it at about eighty settings, so the
+  validate rows are a little flattering. The test fold gives the unbiased number.
+- **These are not checked answers.** Every number here grades the models against the
+  movement rule with the sandbox raise
+  ([0023](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md)). The gold
+  slice's files are test rows of this run and are read with the test fold.

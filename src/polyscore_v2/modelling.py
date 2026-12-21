@@ -22,6 +22,16 @@ BAND_WEIGHTS = ("none", "design")
 #: see specs/04-pipeline.md § Stage contracts
 MONOTONE = {"sg_verified": -1}
 
+#: Bounds on every tree leaf: the least summed curvature a leaf may hold, and the L2 penalty on
+#: its value. Without them a leaf of rows the model is already sure of takes an unbounded value.
+#: see specs/04-pipeline.md § Stage contracts
+LEAF_BOUNDS = {"min_child_weight": 1.0, "reg_lambda": 1.0}
+
+#: Pins LightGBM's threading layout and summation order. Left to itself the library picks the
+#: layout by a timing test, and two fits of one seed differ in the last digits.
+#: see specs/04-pipeline.md § Stage contracts
+DETERMINISTIC = {"deterministic": True, "force_row_wise": True}
+
 
 def design(df: pd.DataFrame, columns: list[str], *, impute: bool) -> pd.DataFrame:
     """The feature matrix for a model. Refuses bookkeeping and forbidden columns by name.
@@ -79,7 +89,7 @@ def fit_b(train: pd.DataFrame, columns: list[str], C: float, weights: np.ndarray
 def fit_c(train: pd.DataFrame, columns: list[str], params: dict, seed: int,
           weights: np.ndarray | None = None):
     import lightgbm as lgb
-    p = {**params, "random_state": seed}
+    p = {**DETERMINISTIC, **LEAF_BOUNDS, **params, "random_state": seed}
     if any(c in MONOTONE for c in columns):
         p["monotone_constraints"] = [MONOTONE.get(c, 0) for c in columns]
     return lgb.LGBMClassifier(**p).fit(design(train, columns, impute=False), train["y"].to_numpy(),

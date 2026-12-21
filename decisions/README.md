@@ -51,3 +51,4 @@ than one that records being right.
 | [0021](./0021-signature-and-static-metadata-are-model-inputs.md) | Signature and static metadata are model inputs, stated as of the scoring moment | Accepted |
 | [0022](./0022-resource-columns-join-the-static-block.md) | Resource columns join the static block as an optional group | Accepted |
 | [0023](./0023-a-strong-sandbox-finding-raises-the-label.md) | A strong sandbox finding raises the label, one way only (amends estimand §3) | Accepted |
+| [0024](./0024-bounded-leaves-and-a-wider-tree-search.md) | Tree leaves are bounded and the trees are sized by a wider search | Accepted |
