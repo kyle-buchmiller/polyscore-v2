@@ -396,10 +396,10 @@ scores of the gold slice's 200 files and dropped the rest, so nothing but the ar
 printed could be read from it. The test fold of `pool-e` was opened once more, with
 `--keep-scores`, to write every row's score beside the fold's labels
 ([0027](../decisions/0027-every-test-row-leaves-the-opening-with-its-score.md)). The models
-and the calibrators were the files of the first opening, byte for byte, and stage 09 found
-every number of the two reports the same. The readings below are taken from the kept scores,
-as 0027 listed them before the opening. They are readings of `(c_refit)`, and its
-probability is the provisional calibrator's.
+and the calibrators were the files of the first opening, none modified since before it, and
+stage 09 found every number of the two reports the same. The readings below are taken from
+the kept scores, as 0027 listed them before the opening. They are readings of `(c_refit)`,
+and its probability is the provisional calibrator's.
 
 | AUC on the test fold | (c_refit) | Over families | Less the incumbent | Less the count |
 |---|---|---|---|---|
@@ -434,7 +434,8 @@ probability is the provisional calibrator's.
   calibration.
 - **The incumbent has no green.** No file of the fold scores under 0.2 with it. The 207,516
   files no engine flags all receive one value, 0.335, though 5.2% of them are positive.
-  `(c_refit)` orders those files at 0.821.
+  `(c_refit)` orders those files at 0.821. The reading on those files is a side reading of
+  the kept scores, dated 2026-12-22: it is not on the list of 0027.
 - **Accuracy says little here.** Answering benign for every file scores 0.749.
 
 **The same readings on the gold slice, its twentieth look.** With `unwanted` counted as
@@ -504,8 +505,9 @@ a scratch run outside the pipeline, and the test fold was not read.
 
 - **Blanks are worse than a model made for the case.** With the columns missing, (c) trails
   the fit on the engine columns alone by 0.027 [0.018, 0.036] in the clean band and 0.036
-  [0.026, 0.047] in the contested band. The trees read a missing value as zero in the 54 of
-  those columns that were never missing in training, so the file is read as a PE with no
+  [0.026, 0.047] in the contested band. In the consensus band it trails by 0.005, and in the
+  leaning-malicious band the two are level. The trees read a missing value as zero in the 54
+  of those columns that were never missing in training, so the file is read as a PE with no
   sections and no size.
 - **The lead in the hard bands comes from the PE-only columns.** Every column against the
   engine columns alone: +0.271 in the clean band, +0.120 in the contested band, +0.079 in

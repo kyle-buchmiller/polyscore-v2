@@ -13,7 +13,7 @@ The test fold is read on the refit, the model as it would have stood on the fold
 day ([0025](./0025-the-test-fold-is-read-on-the-refit.md)). On run `pool-e` that model
 holds 910,794 files through 2026-03-06, and the fold runs from April to November 2026. A
 model released after the reading is not released on the fold's first day. Released as it
-is, the refit would be nine months behind the newest labelled file, and would never have
+is, the refit would be eight months behind the newest labelled file, and would never have
 seen the 320,319 files of the fold, the latest quarter of the pool.
 
 The fold itself measured what later rows are worth. The refit holds three and a half
