@@ -96,3 +96,11 @@ would happen unlogged. The objection is to the missing log, not to the file.
   depend on it.
 - **0026's refusal is withdrawn.** Its slice file is still written, so stage 07c reads as
   before.
+- **Rehearsed on a stand-in.** On run `pool-e-rehearsal` the dry check passed with the
+  flag, and a third opening gave every number the second gave and kept 240,239 rows for six
+  models.
+- **On `pool-e` the second opening gave every number of the first.** It kept 320,319 rows
+  on 2026-12-22. The model and calibrator files had the same hashes before and after, none
+  of them modified since before the first opening, and the gold slice's score file was
+  written again with the same content hash. The readings are in
+  [13](../specs/13-rescan-pool.md#Pool-runs).

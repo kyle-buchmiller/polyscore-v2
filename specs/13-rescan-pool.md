@@ -390,3 +390,128 @@ programs) against adjudicated `benign` (19 files, 9 programs), reweighted by `1/
   the count reads 0.742. With `unwanted` counted as `benign` it reads 0.628 against 0.521,
   and on `malicious` against `unwanted` alone 0.518 against 0.430: no scorer tells those
   two apart.
+
+**Every test row's score kept at a second opening, 2026-12-22.** The first opening kept the
+scores of the gold slice's 200 files and dropped the rest, so nothing but the areas it
+printed could be read from it. The test fold of `pool-e` was opened once more, with
+`--keep-scores`, to write every row's score beside the fold's labels
+([0027](../decisions/0027-every-test-row-leaves-the-opening-with-its-score.md)). The models
+and the calibrators were the files of the first opening, byte for byte, and stage 09 found
+every number of the two reports the same. The readings below are taken from the kept scores,
+as 0027 listed them before the opening. They are readings of `(c_refit)`, and its
+probability is the provisional calibrator's.
+
+| AUC on the test fold | (c_refit) | Over families | Less the incumbent | Less the count |
+|---|---|---|---|---|
+| Clean | 0.822 | 0.817 to 0.826 | +0.288 [+0.279, +0.296] | +0.284 [+0.274, +0.292] |
+| Contested | 0.721 | 0.702 to 0.751 | +0.131 [+0.107, +0.168] | +0.196 [+0.163, +0.222] |
+| Leaning malicious | 0.734 | 0.714 to 0.772 | +0.131 [+0.104, +0.171] | +0.202 [+0.172, +0.236] |
+| Consensus malicious | 0.918 | 0.874 to 0.952 | +0.061 [+0.036, +0.080] | +0.064 [+0.040, +0.087] |
+
+| Over the whole fold | Flagged | Precision | Recall | Specificity | Accuracy |
+|---|---|---|---|---|---|
+| Incumbent at 0.7 | 31.1% | 0.680 | 0.844 | 0.867 | 0.862 |
+| (c_refit) at 0.7 | 17.3% | 0.950 | 0.656 | 0.988 | 0.905 |
+| (c_refit) at the incumbent's volume | 31.1% | 0.704 | 0.874 | 0.877 | 0.876 |
+| Incumbent at 0.2 | 100.0% | 0.251 | 1.000 | 0.000 | 0.251 |
+| (c_refit) at 0.2 | 30.7% | 0.711 | 0.870 | 0.882 | 0.879 |
+
+| Zone, by the portal's lines | Incumbent: files | Positive | (c_refit): files | Positive |
+|---|---|---|---|---|
+| Green, under 0.2 | 0 | none | 222,058 | 4.7% |
+| Amber, 0.2 to under 0.7 | 220,666 | 5.7% | 42,802 | 40.2% |
+| Red, 0.7 and over | 99,653 | 68.0% | 55,459 | 95.0% |
+
+- **The intervals are over families resampled whole, and the leads stand.** Files of one
+  family share a fate, so these are wider than the intervals over rows above. The lead over
+  the incumbent and over the count is clear of zero in every band.
+- **At the incumbent's red line the model flags about half as many files and is right far
+  more often.** It marks 17.3% of the fold at a precision of 0.950, where the incumbent
+  marks 31.1% at 0.680. It finds fewer of the positives: 0.656 against 0.844.
+- **At the same volume it is a little better on both counts.** Marking the 31.1% of files it
+  scores highest, it reads a precision of 0.704 and a recall of 0.874: +0.024 [+0.017,
+  +0.034] and +0.030 [+0.024, +0.039] over the incumbent. This reading does not rest on the
+  calibration.
+- **The incumbent has no green.** No file of the fold scores under 0.2 with it. The 207,516
+  files no engine flags all receive one value, 0.335, though 5.2% of them are positive.
+  `(c_refit)` orders those files at 0.821.
+- **Accuracy says little here.** Answering benign for every file scores 0.749.
+
+**The same readings on the gold slice, its twentieth look.** With `unwanted` counted as
+malicious, the training target, reweighted by `1/π`, with intervals over files and over
+programs:
+
+| AUC against gold | Reading, over files, over programs |
+|---|---|
+| Count at T | 0.742 [0.634, 0.834] [0.502, 0.849] |
+| Incumbent | 0.645 [0.531, 0.753] [0.356, 0.801] |
+| (c_refit) | 0.846 [0.756, 0.917] [0.668, 0.934] |
+| (c_refit) less the incumbent | +0.201 [+0.071, +0.334] [+0.047, +0.462] |
+| (c_refit) less the count | +0.104 [−0.020, +0.232] [−0.041, +0.318] |
+
+- **The lead over the incumbent stands and the lead over the count is not settled,** as on
+  the reading above with `unwanted` left out.
+- **The provisional probability reads far too low against adjudicated files.** Over the 200
+  files it averages 0.20, where 0.83 of the decided files are malicious or unwanted. 83 of
+  the 200 fall under 0.2, 52 of them malicious or unwanted, 115 between 0.2 and 0.7 and 2
+  above. All 19 benign files are under 0.2.
+- **The incumbent errs the other way.** 180 of the 200 score 0.7 or over, 16 of the 19
+  benign files among them.
+- **The order is right and the scale is not.** The calibrator was fitted on the movement
+  label, which calls benign most of the contested files that adjudication calls malicious or
+  unwanted. A cut-off on the model's scale means little in this band until a calibrator is
+  fitted on adjudicated files from every band ([99](./99-open-questions.md#Open-questions)).
+
+**The model that ships, 2026-12-22.** Stage 10 fitted (c) once more at the tuned parameters
+on every fold of `pool-e`: 1,281,276 files, the 320,319 of the test fold among them
+([0028](../decisions/0028-the-model-that-ships-is-fitted-on-every-fold.md)). It is saved as
+`(c_final)` under `final/`. No row is left that it has not seen, so it has no number of its
+own: what is quoted for it is the reading of `(c_refit)` above. The stage ran after the
+second opening, and stops on a run whose test scores were not kept. Its out-of-fold reading,
+five folds with families kept whole, per band at T, with intervals over rows:
+
+| AUC | Count, test rows | (c_refit) at the opening | (c_final) out of fold, test rows | Less (c_refit) | Validate rows | Train rows |
+|---|---|---|---|---|---|---|
+| Clean | 0.538 | 0.822 | 0.888 | +0.066 [+0.063, +0.068] | 0.911 | 0.917 |
+| Contested | 0.525 | 0.721 | 0.797 | +0.076 [+0.071, +0.082] | 0.779 | 0.832 |
+| Leaning malicious | 0.531 | 0.734 | 0.793 | +0.059 [+0.054, +0.065] | 0.792 | 0.820 |
+| Consensus malicious | 0.853 | 0.918 | 0.930 | +0.013 [+0.011, +0.014] | 0.951 | 0.978 |
+
+- **The fit is not broken, and that is all this says.** Out of fold the recipe reads the
+  test rows above the refit in every band. An out-of-fold reading flatters, because each
+  fold is fitted on rows of the same months as the rows it scores, later ones among them.
+  On the rehearsal it stood 0.07 to 0.11 above the refit's held-out reading in the three
+  bands under consensus, and how much of such a gap is real cannot be told from it.
+- **Its calibrator is a stand-in:** Platt scaling on the out-of-fold scores of the 320,319
+  test rows, the latest the pool holds, a = +1.067, b = +0.037, marked provisional.
+- **The first held-out reading of this model will come from files scored after it was
+  fitted,** once their labels are in.
+
+**What the model could say of an ELF file, on a stand-in, 2026-12-22.** The pool holds PE
+files alone. An ELF file has no PE header and no Authenticode signature, so 157 of the
+model's 222 columns would arrive empty. No labelled ELF set exists, so PE files with those
+columns hidden stand in: the 192,191 validate rows of `pool-e`, read by the tuned (c). It is
+a scratch run outside the pipeline, and the test fold was not read.
+
+| AUC on validate | Clean | Contested | Leaning malicious | Consensus malicious |
+|---|---|---|---|---|
+| Count at T | 0.516 | 0.547 | 0.562 | 0.899 |
+| Incumbent | 0.515 | 0.606 | 0.608 | 0.898 |
+| The recipe on the engine columns alone | 0.597 | 0.586 | 0.685 | 0.940 |
+| (c), the PE-only columns missing | 0.570 | 0.550 | 0.688 | 0.935 |
+| (c), the PE-only columns zero | 0.547 | 0.551 | 0.639 | 0.934 |
+| (c), every column | 0.868 | 0.706 | 0.764 | 0.942 |
+
+- **Blanks are worse than a model made for the case.** With the columns missing, (c) trails
+  the fit on the engine columns alone by 0.027 [0.018, 0.036] in the clean band and 0.036
+  [0.026, 0.047] in the contested band. The trees read a missing value as zero in the 54 of
+  those columns that were never missing in training, so the file is read as a PE with no
+  sections and no size.
+- **The lead in the hard bands comes from the PE-only columns.** Every column against the
+  engine columns alone: +0.271 in the clean band, +0.120 in the contested band, +0.079 in
+  the leaning-malicious band.
+- **The engines-only fit does not beat the incumbent where it matters.** It leads the count
+  in every band, and trails the incumbent in the contested band by 0.020 [0.007, 0.033].
+- **So the model does not score ELF files.** A score for them needs labelled ELF files and
+  static columns of their own. The stand-in cannot say which engines answer on an ELF file,
+  or how well.

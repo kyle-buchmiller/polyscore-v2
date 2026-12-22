@@ -64,7 +64,10 @@ but never calibrate.
 
 **3 · The test split is opened once.** After a look, any change makes it a tuning set.
 Only `pipeline/09_evaluate.py` reads it. Access is logged; if the count exceeds two,
-the count is printed next to the metric.
+the count is printed next to the metric. A metric wanted later is read from the scores
+that stage kept (`runs.kept_test_scores`, which logs the read), never from the fold.
+`pipeline/10_final_fit.py` takes the fold as training rows for the model that ships, and
+only after those scores are kept.
 
 **4 · Composition is fitted, never asserted.** `polyscore` is the output of a small
 combiner over the base score plus signals. Its coefficients are *fitted artefacts with a

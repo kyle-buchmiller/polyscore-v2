@@ -248,7 +248,9 @@ only access.
   the blind `pool-a` draw included, has files on both sides of the cut, and stage 07c stops
   on it. Open: read its two parts apart, the test rows from the test read and the rest out
   of fold, as two numbers that are not pooled, or draw later slices from one side of the
-  cut.
+  cut. Since the second opening the slice's test rows can be read from the kept scores
+  ([`0027`](../decisions/0027-every-test-row-leaves-the-opening-with-its-score.md)) with no
+  further opening; the rows before the cut are still unread.
 - **The family key of the second reading.** Stage 09 reads the test fold a second time on
   the rows whose family is not in train
   ([0019](../decisions/0019-the-split-is-by-date-alone.md)), and the family is the modal
@@ -371,6 +373,20 @@ only access.
 - **One fit or several.** Three fits of the trees averaged beat any one of them
   ([`0024`](../decisions/0024-bounded-leaves-and-a-wider-tree-search.md)). Open: whether
   the served model is an average, which every stage that loads a model would then load.
+- **The model that ships has no held-out reading.** It is fitted on every fold
+  ([`0028`](../decisions/0028-the-model-that-ships-is-fitted-on-every-fold.md)), so its
+  number is the refit's. Open: the first reading on files scored after its fit, how many
+  such files a band needs, and how long their labels take to come in; until then a fault in
+  it could only show out of fold.
+- **The probability against adjudicated files.** On the contested band's gold files the
+  provisional probability averages 0.20 where 0.83 of the decided files are malicious or
+  unwanted ([`13`](./13-rescan-pool.md#Pool-runs)). The order is right and the scale is not,
+  so a colour line on the model's scale means little yet. Open: a calibration set of
+  adjudicated files from every band, drawn with recorded odds, and its size.
+- **A score for ELF files.** The model is fitted on PE files. With the PE-only columns
+  missing it trails a fit on the engine columns alone, and that fit does not beat the
+  incumbent in the contested band, on a PE stand-in ([`13`](./13-rescan-pool.md#Pool-runs)).
+  Open: labelled ELF files, static columns for them, and which engines answer on them.
 
 ## Deferred by decision
 

@@ -184,6 +184,8 @@ make evaluate-check  # step 12, dry — every check `evaluate` makes before it o
 make evaluate    # step 12 — open the test set, once; deliberately NOT part of `all`
                  # EVALUATE_FLAGS="--gold <run>" when that run's gold slice lies inside the test fold;
                  # `make gold GOLD_READ_FLAGS="--slice <run> …"` then reads the slice from that opening
+                 # EVALUATE_FLAGS="--keep-scores" keeps every test row's score for later metrics
+make final       # step 13 — the model that ships, fitted on every fold; only after `evaluate` kept the scores
 
 make all         # draw … calibrate: one run end to end from an existing base
 make rehearsal   # pe-gate survey base compose all: the stage run of 2026-10-05, start to finish

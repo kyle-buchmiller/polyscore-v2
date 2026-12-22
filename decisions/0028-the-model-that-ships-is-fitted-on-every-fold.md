@@ -77,3 +77,11 @@ released model nobody has measured, or a measured model that is stale.
   released model. Until then a regression in it could only be seen out of fold.
 - **A refit schedule follows from the same reasoning.** Each release repeats this stage on
   a later pool, after that pool's own fold has been read on its refit.
+- **Rehearsed on a stand-in.** On run `pool-e-rehearsal` the stage fitted 960,957 rows in
+  under ten minutes. On a run with no kept scores it stopped before reading a fold, and
+  stage 09's dry check refused a copy of the model placed among the models it reads.
+- **On `pool-e` the model holds 1,281,276 files.** It was fitted on 2026-12-22, at the
+  parameters and on the columns of the tuned (c). Out of fold it reads the test rows 0.013
+  to 0.076 above the refit, band by band, which shows a sound fit and no more. The files of
+  the tested models were not touched. The readings are in
+  [13](../specs/13-rescan-pool.md#Pool-runs).
