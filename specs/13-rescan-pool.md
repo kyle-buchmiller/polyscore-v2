@@ -554,3 +554,27 @@ with the weights and the intervals of that look.
   `unwanted` left out, a side reading from this date under the key `unwanted_left_out`. The
   table of the twentieth look is this reading on three scorers, with intervals from a
   resampling of its own, which differ from these in the third decimal.
+
+**The model as a bundle, 2026-12-22.** Stage 11 wrote `(c_final)` as the bundle
+`pool-e.c_final.20261222` ([0029](../decisions/0029-the-model-leaves-as-a-bundle.md),
+[14](./14-bundle.md#The-bundle-a-model-as-files-a-scorer-reads)): 1,500 trees over 222
+columns, 50 of them for 25 engines, 15 summary, 20 signature and 137 static, with the
+stand-in calibrator, 5.8 MB in six files beside the manifest. It is under `data/bundles/`
+and in no commit. The stage fitted nothing and read no label.
+
+| Check of the export | Result |
+|---|---|
+| Rows rebuilt one file at a time, against their rows of the matrix | 2,000 rows of 222 columns, some of every signature and metadata state: 0 values differ |
+| Files of that sample without a signature record | 0 |
+| The value that stands for no rich header, fitted from the day files | the empty string; the column it gives equals the stored one on all 1,306,266 rows |
+| The stored text model against the fitted one, on the 217 golden rows | largest difference 0 |
+| Golden cases replayed through the written files | 17 of made-up evidence and 200 input rows, all inside the tolerance |
+
+- **A scorer that equals `bundle.input_row` equals the training matrix,** on evidence shaped
+  as the pool's. That is what the comparison shows, and all it shows.
+- **It does not show that production's evidence gives the same row.** Seven signature
+  columns rest on two facts the stored parser result does not hold, and three more
+  differences are listed in [14](./14-bundle.md#What-a-scorer-has-to-settle). None is
+  measured.
+- **The 200 golden input rows are rows of training files.** They carry the columns' values
+  and the scores, and no hash, label or content of a file.
