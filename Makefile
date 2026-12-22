@@ -1,6 +1,6 @@
 .PHONY: help setup lock lint test clean \
         slice force-static force-bytes force-draw force-submit force-collect inject-draw inject-confirm inject-collect pool \
-        pe-gate survey base extract compose compose-run draw label gold-draw gold-import features split baselines train noise-band gold refit calibrate evaluate evaluate-check final \
+        pe-gate survey base extract compose compose-run draw label gold-draw gold-import features split baselines train noise-band gold refit calibrate evaluate evaluate-check final bundle fixture-bundle \
         all rehearsal
 
 VENV ?= .venv
@@ -43,6 +43,11 @@ CALIBRATE_FLAGS ?= --provisional
 # slice's scores at its one opening, and `make gold GOLD_READ_FLAGS="--slice <run> ..."` reads the slice from them;
 # --keep-scores writes every test row's score, which later metrics and `make final` read in place of the fold
 EVALUATE_FLAGS  ?=
+# BUNDLE_FLAGS="--pool-days <the pool's days/ folder> --records <the signature read's records>" so the
+# export checks its one-file path against the matrix; --model and --bundle-version name another model or folder
+BUNDLE_FLAGS    ?=
+# FIXTURE names the folder `make fixture-bundle` writes; it must not exist
+FIXTURE         ?= data/bundles/fixture-1
 # OVERWRITE=--overwrite to replace a stage's outputs; they are written once on purpose
 OVERWRITE       ?=
 # RUN=<id> makes `make compose` report that run beside the base
@@ -196,6 +201,12 @@ evaluate:  ## step 12: open the test set, once -- deliberately not part of `all`
 
 final:  ## step 13: the model that ships, fitted on every fold -- by hand, and only after evaluate has kept the fold's scores (EVALUATE_FLAGS=--keep-scores)
 	$(PY) pipeline/10_final_fit.py $(OVERWRITE)
+
+bundle:  ## step 14: the model as files a scorer reads, under data/bundles/ -- by hand, from a committed tree (BUNDLE_FLAGS=--pool-days ... --records ...)
+	$(PY) pipeline/11_bundle.py $(BUNDLE_FLAGS)
+
+fixture-bundle:  ## a bundle of a toy model on made-up rows and engines, to build a scorer against (FIXTURE=<folder>)
+	$(PY) pipeline/11_bundle.py --fixture $(FIXTURE)
 
 all: draw compose-run label features split baselines train noise-band refit calibrate  ## one run end to end from an existing base, stopping before evaluate
 	@echo

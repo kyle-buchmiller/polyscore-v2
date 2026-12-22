@@ -193,3 +193,18 @@ def test_the_block_has_no_resource_columns_without_the_resource_stream():
     cohort = pd.DataFrame({"sha256": ["a" * 64], "scoring_moment": pd.to_datetime(["2024-07-01"], utc=True)})
     block, vocabulary = sb.build(cohort, frame([record()], [pool_row()]))
     assert not [c for c in block.columns if c.startswith("rs_")] and "rs_lang_" not in vocabulary
+
+
+def test_the_vocabulary_keeps_the_value_that_stands_for_no_rich_header():
+    rows = [pool_row("a" * 64, rich_header_hash_sha256=""), pool_row("b" * 64, rich_header_hash_sha256=""),
+            pool_row("c" * 64, rich_header_hash_sha256="r1")]
+    facts = frame([record(r["sha256"]) for r in rows], rows)
+    cohort = pd.DataFrame({"sha256": [r["sha256"] for r in rows],
+                           "scoring_moment": [pd.Timestamp("2024-06-01")] * 3})
+    block, vocabulary = sb.build(cohort, facts)
+    assert vocabulary[sb.RICH_ABSENT] == [""] and block["st_dbg_has_rich_header"].tolist() == [0, 0, 1]
+    alone, _ = sb.build(cohort.iloc[[2]], facts, vocabulary)
+    assert alone["st_dbg_has_rich_header"].tolist() == [1]      # the kept value, not this row's own
+    before = {k: v for k, v in vocabulary.items() if k != sb.RICH_ABSENT}
+    unkept, _ = sb.build(cohort.iloc[[2]], facts, before)
+    assert unkept["st_dbg_has_rich_header"].tolist() == [0]     # a vocabulary without the kept value

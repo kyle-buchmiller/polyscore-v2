@@ -145,4 +145,6 @@ is stricter than GitHub's Markdown in ways that go wrong without an error, so:
 
 # [The rescan pool — runs from files that already have a later scan](./13-rescan-pool.md)
 
+# [The bundle — a model as files a scorer reads](./14-bundle.md)
+
 # [Open questions](./99-open-questions.md)

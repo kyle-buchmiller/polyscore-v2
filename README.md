@@ -123,7 +123,8 @@ specs/          design contracts — authoritative on intent
                 (99-open-questions.md: what is known to be unresolved)
 decisions/      dated decision records — authoritative on why
 pipeline/       the stages, run in order: 01_extract (01a, the base pull) and 01b_draw,
-                then 02_compose … 09_evaluate; 03_pe_confirm (the PE gate, from OpenSearch)
+                then 02_compose … 09_evaluate, 10_final_fit and 11_bundle (the model as
+                files a scorer reads); 03_pe_confirm (the PE gate, from OpenSearch)
                 and run_sql (a psql-free runner for the .sql files)
 pipeline/sql/   the chunked extraction queries (02a frame, 02b labels, 03 assertions),
                 00_verify, and Estimand B's b00/b01
@@ -186,6 +187,9 @@ make evaluate    # step 12 — open the test set, once; deliberately NOT part of
                  # `make gold GOLD_READ_FLAGS="--slice <run> …"` then reads the slice from that opening
                  # EVALUATE_FLAGS="--keep-scores" keeps every test row's score for later metrics
 make final       # step 13 — the model that ships, fitted on every fold; only after `evaluate` kept the scores
+make bundle      # step 14 — that model as files a scorer reads, under data/bundles/; never committed
+                 # BUNDLE_FLAGS="--pool-days <days/> --records <records>" checks its one-file path against the matrix
+make fixture-bundle  # a bundle of a toy model on made-up rows and engines, to build a scorer against
 
 make all         # draw … calibrate: one run end to end from an existing base
 make rehearsal   # pe-gate survey base compose all: the stage run of 2026-10-05, start to finish

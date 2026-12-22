@@ -40,6 +40,9 @@ If you own a platform repo and landed here because PolyScore asked you for somet
 | [`specs/09-extraction-runbook.md`](./specs/09-extraction-runbook.md) | **Operational**: how to run stage 01 against prod — access paths, step order, expected volumes |
 | [`specs/10-estimand-b-settled-state.md`](./specs/10-estimand-b-settled-state.md) | **Proposed**: Estimand B — settled-state labels over the full history, as a comparison arm against A |
 | [`specs/11-extraction-runbook-b.md`](./specs/11-extraction-runbook-b.md) | **Operational**: running B's extraction — feasibility gates, convergence survey, era probe |
+| [`specs/12-api-slice-pilot.md`](./specs/12-api-slice-pilot.md) | **Operational**: the pilot's source while the replica is out of reach — the public-API slice, the forced rescans, the gold slice, and the log of the pilot's runs |
+| [`specs/13-rescan-pool.md`](./specs/13-rescan-pool.md) | The rescan pool — runs built from files that already have a later scan, the frame rule, and the log of the pool runs |
+| [`specs/14-bundle.md`](./specs/14-bundle.md) | What leaves the repo when a model is released — the bundle's files, what a reader checks, the one-file input row, the golden cases |
 | [`specs/99-open-questions.md`](./specs/99-open-questions.md) | Known follow-ups and unresolved questions |
 
 Specs follow a strict convention: each opens with **Scope** and **Invariants**, is
@@ -80,7 +83,7 @@ aggregate — which is where it started. See `specs/06-signals.md`.
 ```
 specs/                   design contracts — authoritative on intent
 decisions/               dated decision records — authoritative on why
-pipeline/*.py            the stages, runnable, one job each: 01_extract (01a), 01b_draw, 02…09,
+pipeline/*.py            the stages, runnable, one job each: 01_extract (01a), 01b_draw, 02…11,
                          plus 03_pe_confirm (the PE gate) and run_sql; pipeline/sql/ holds the queries
 src/polyscore_v2/        shared code the stages import
 tests/                   guards, not coverage theatre
@@ -117,6 +120,12 @@ referenced, not restated.
 
 **Commits** are small, meaningful, and conventionally prefixed (`feat:`, `fix:`,
 `docs:`, `spec:`, `chore:`). No AI attribution trailers.
+
+**A bundle never enters this repo.** `pipeline/11_bundle.py` writes a model as files
+under `data/bundles/`, which git ignores, and its model file names engines. The repo is
+public: no engine name, sample hash or build id goes into a tracked file, and the
+fixture bundle of made-up rows is the only one whose content could. See
+`specs/14-bundle.md`.
 
 ## Gitflow
 

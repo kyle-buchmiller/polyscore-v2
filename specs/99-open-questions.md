@@ -387,6 +387,29 @@ only access.
   missing it trails a fit on the engine columns alone, and that fit does not beat the
   incumbent in the contested band, on a PE stand-in ([`13`](./13-rescan-pool.md#Pool-runs)).
   Open: labelled ELF files, static columns for them, and which engines answer on them.
+- **A row built in production against the row the model learned from.** On training
+  evidence the bundle's one-file path equals the training matrix, cell for cell
+  ([`14`](./14-bundle.md#What-the-export-checks)). Production's evidence is not that
+  evidence in four places: the two date-free signature facts are not stored, a stored import
+  list can be shorter than the one training counted, three lief values came from another
+  read than the rest, and a scan can hold two answers under one engine name
+  ([`14`](./14-bundle.md#What-a-scorer-has-to-settle)). Open: each of the four measured by
+  scoring the same files both ways, and how many files' scores move.
+- **The engines of the fit are the engines of the row.** An engine with no column is left
+  out of the row, counts included, and an engine that has stopped answering reads 0 in both
+  of its columns ([`14`](./14-bundle.md#The-input-row)). Open: how fast the engines that
+  answer drift from the 25 of run `pool-e`, what share of scans holds an engine outside
+  them, and at what drift the model is refitted.
+- **Thirteen static columns read 0 where their tool result is missing.** A missing
+  exiftool or pefile result leaves every other static column empty. The model of run
+  `pool-e` learned from rows built that way, so column rules 1 keep it
+  ([`14`](./14-bundle.md#The-input-row)). Open: whether the next fit leaves those thirteen
+  empty too, which is a new version of the column rules and never an edit under version 1.
+- **A file outside the frame the model saw.** The manifest names the frame: PE files with
+  at least 10 definite verdicts at first scan, memory images left out
+  ([`14`](./14-bundle.md#The-manifest)). The bundle scores any row it is given. Open: what
+  a file outside the frame gets, which is the scorer's rule and has to be recorded with
+  the score.
 
 ## Deferred by decision
 

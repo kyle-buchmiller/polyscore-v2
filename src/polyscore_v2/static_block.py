@@ -77,6 +77,8 @@ VOCABULARIES = (
     ("st_ver_language_", "language", "\x00", 8, 0.005),
 )
 RESOURCE_VOCABULARIES = (("rs_lang_", "res_language", "\x00", 8, 0.002),)
+#: The vocabulary's entry for the value the pefile analyzer gives a file with no rich header.
+RICH_ABSENT = "rich_absent"
 
 
 def _number(value) -> int:
@@ -307,14 +309,24 @@ def _cleaner(prefix: str) -> Callable[[str], str]:
     return lambda t: t.strip().lower()
 
 
+def _commonest(series: pd.Series) -> str:
+    values = series.fillna("")
+    return str(values.value_counts().index[0]) if len(values) else ""
+
+
 def fit_vocabulary(facts: pd.DataFrame) -> dict[str, list[str]]:
-    """The items that get a column in each one-column-per-item group, most common first."""
+    """What the columns take from the rows they are fitted on: the items that get a column in
+    each one-column-per-item group, most common first, and under RICH_ABSENT the one value
+    that stands for no rich header. see specs/04-pipeline.md § Stage contracts"""
     vocabulary = {}
     for prefix, column, separator, top, floor in VOCABULARIES + RESOURCE_VOCABULARIES:
         if column not in facts.columns:
             continue
         counts = Counter(t for items in _items(facts[column], separator, _cleaner(prefix)) for t in items)
         vocabulary[prefix] = [t for t, n in counts.most_common(top) if n >= floor * len(facts)]
+    if "rich" in facts.columns:
+        # the commonest value is the analyzer's answer for a file with no rich header
+        vocabulary[RICH_ABSENT] = [_commonest(facts["rich"])]
     return vocabulary
 
 
@@ -335,7 +347,8 @@ def static_columns(facts: pd.DataFrame, moment: pd.Series, verified: pd.Series,
     """The `st_` columns: size and layout, sections, header, imports, version info, debug traces.
 
     `verified` is `sg_verified` of the same rows, for the column that crosses a vendor claim
-    with the signature. `vocabulary` fixes the one-column-per-item groups (`fit_vocabulary`).
+    with the signature. `vocabulary` fixes the one-column-per-item groups and the value that
+    stands for no rich header (`fit_vocabulary`).
     """
     moment = pd.to_datetime(moment, utc=True)
     size = _f32(facts["size"])
@@ -392,8 +405,8 @@ def static_columns(facts: pd.DataFrame, moment: pd.Series, verified: pd.Series,
     out["st_ver_company_matches_signer"] = match.astype("float32").where((company != "") & (signer != ""))
     out["st_dbg_has_pdb"] = (_f32(facts["n_pdb"]) > 0).astype("float32").where(facts["n_pdb"].notna())
     rich = facts["rich"].fillna("")
-    # the commonest value is the analyzer's answer for a file with no rich header
-    absent = rich.value_counts().index[0] if len(rich) else ""
+    # a vocabulary without the entry: these rows' own commonest value stands in
+    absent = (vocabulary.get(RICH_ABSENT) or [_commonest(rich)])[0]
     has_rich = (rich != "") & (rich != absent)
     out["st_dbg_has_rich_header"] = has_rich.astype("float32").where(facts["rich"].notna())
     return pd.concat([out.astype("float32"), *_one_hot(facts, VOCABULARIES, vocabulary)], axis=1)

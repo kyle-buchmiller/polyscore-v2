@@ -56,6 +56,7 @@ types and will not silently turn a hash into a number.
 | `08_calibrate.py` | validate + models (+ 07d's out-of-fold scores) | `data/runs/<run_id>/models/calibrator_<key>.joblib`, `combiner.json`, `calibration.manifest.json` | scikit-learn |
 | `09_evaluate.py` | models + calibrators + combiner + **test** (+ the `sha256` column of a gold draw) | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log`, `test_scores_<slice>.parquet` for a gold slice inside the fold, `test_scores.parquet` with `--keep-scores`, `evaluation.opening<k>.json` (+ `.txt`) at a later opening | scikit-learn, matplotlib |
 | `10_final_fit.py` | train + validate + **test** as training rows, 07's model (c) and its parameters, the scores 09 kept | `data/runs/<run_id>/final/{c_final.joblib, calibrator_c_final.joblib, final_oof.parquet, final.manifest.json}`, `reports/final.txt` | lightgbm, scikit-learn |
+| `11_bundle.py` | the final model and its calibrator (or a model under `models/`), the static block's manifest, features, the pool's day files and the signature read's records | `data/bundles/<bundle_version>/{manifest.json, model.txt, columns.json, vocabulary.json, calibrators.json, golden/}`, `data/runs/<run_id>/reports/bundle_<bundle_version>.txt` | lightgbm, pandas, the `zstd` CLI |
 
 Every stage from 03 on reads through `runs.load_run`, which verifies the run's cohort
 against its base by content hash, and writes once (`--overwrite` is the deliberate
@@ -335,11 +336,16 @@ densest of them, programs and archives stored as resources, icons, version and m
 entries, raw-data resources, and the main language. The index keeps no empty table, so a
 file the pull holds with no table has no resources and reads zero, provided its section
 list shows the analyzer parsed it; any other row without a table is null. One-column-per-item
-vocabularies are fit on the run's rows without labels and written to the manifest;
-`--vocabulary` reuses another run's so two runs share columns. A row with no signature
-read or no analyzer metadata keeps nulls, never zeros. No signer or vendor name is a
-column. Output: `static_block.parquet` with `sha256`, `pe_as_of` (the row's scoring
-moment) and the columns as float32. The checks are `src/polyscore_v2/static_block.py`.
+vocabularies are fit on the run's rows without labels and written to the manifest, and with
+them the one value that stands for no rich header, the commonest among the run's rows
+([`0029`](../decisions/0029-the-model-leaves-as-a-bundle.md)); `--vocabulary` reuses
+another run's so two runs share columns. A row with no signature read keeps nulls in every
+`sg_*` column. A row with no analyzer metadata keeps nulls too, except in thirteen columns
+the code reads as 0 there: the eight version-information presence columns, the two PDB
+columns, the warning count, and the counts of oddly named sections and of sections empty on
+disk. No signer or vendor name is a column. Output: `static_block.parquet` with `sha256`,
+`pe_as_of` (the row's scoring moment) and the columns as float32. The checks are
+`src/polyscore_v2/static_block.py`.
 
 **04 · features.** Build the ~120 numeric columns from [`02-data.md`](./02-data.md#Data).
 The engine-verdict columns pivot from the base's assertions Parquet, a piece at a time
@@ -746,6 +752,28 @@ manifest:
 **Its calibrator is a stand-in:** Platt scaling on the out-of-fold scores of the test fold's
 rows, the latest the pool holds, saved beside the model and marked provisional.
 
+**11 · bundle.** Write a run's model as a folder a scorer outside this repo reads
+([`0029`](../decisions/0029-the-model-leaves-as-a-bundle.md)). The layout, what a reader
+checks and how one file becomes the model's input row are
+[`14-bundle.md`](./14-bundle.md#The-bundle-a-model-as-files-a-scorer-reads); this is what
+the stage does. It takes the model named by `--model`, `(c_final)` unless told otherwise,
+from `final/` or `models/`, with its calibrator and the vocabulary in the static block's
+manifest, and writes `data/bundles/<bundle_version>/`. It fits nothing and reads no label.
+
+**The one-file path is compared with the matrix before anything is written.** Given
+`--pool-days` and `--records`, the stage draws `--parity` rows of `features.parquet`, some
+of every state its signature and metadata columns show and the rest at random, rebuilds
+each from the pool row and the signature record through `bundle.input_row`, and exits when
+one value differs. The first `--golden-rows` of them become golden input rows. Without the
+two sources the comparison is not run and the manifest says so. A static block whose
+manifest lacks the value that stands for no rich header needs them: the stage fits the
+value from the day files and exits unless the column it gives equals the stored one on
+every row.
+
+**What it refuses.** A model that is not LightGBM's, a model without a calibrator, a bundle
+folder that exists, and a tree with uncommitted changes unless `--allow-dirty` records it.
+`--fixture <folder>` writes the fixture bundle instead and reads no run.
+
 ## Running
 
 Every stage is a `make` target (`make help` lists them with the run's settings). The
@@ -760,7 +788,9 @@ after the model, calibrator and combiner are all frozen — see
 with `--check`: it opens nothing, and is run before that. `EVALUATE_FLAGS=--gold <run>` names a
 gold slice inside the test fold for both, and `--keep-scores` keeps every test row's score.
 `make final` is run by hand after an opening that kept the scores, and is not part of
-`make all`. The run is named by `POLYSCORE_RUN_ID`,
+`make all`. `make bundle` is by hand too: `BUNDLE_FLAGS` names the pool's day files and the
+signature read's records, and `make fixture-bundle FIXTURE=<folder>` writes the fixture.
+The run is named by `POLYSCORE_RUN_ID`,
 `POLYSCORE_COHORT_SIZE`, `POLYSCORE_RANDOM_SEED` and `POLYSCORE_BASE_SNAPSHOT`;
 `BASELINES_FLAGS`, `CALIBRATE_FLAGS` and `OVERWRITE` carry the flags the stages explain.
 Measured 2026-10-06: a second run id from the same base reproduces the first byte for
