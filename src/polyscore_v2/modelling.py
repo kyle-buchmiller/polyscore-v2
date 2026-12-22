@@ -101,20 +101,26 @@ def fit_c(train: pd.DataFrame, columns: list[str], params: dict, seed: int,
 
 
 def oof_scores(df: pd.DataFrame, columns: list[str], params_b: dict, params_c: dict, *,
-               n_splits: int, seed: int,
-               band_weights: str = "none") -> tuple[dict[str, np.ndarray], np.ndarray]:
+               n_splits: int, seed: int, band_weights: str = "none",
+               models: tuple[str, ...] = REFIT) -> tuple[dict[str, np.ndarray], np.ndarray]:
     """Out-of-fold raw scores for (b) and (c), and each row's fold. Folds keep a `group` whole
     and are stratified on `y`. `band_weights` is the scheme stage 07 fitted with: each refit
-    weights its own training rows the same way."""
+    weights its own training rows the same way. `models` names the ones to fit: the folds are
+    the same whichever are asked for, and the parameters of a model left out are not read."""
     from sklearn.model_selection import StratifiedGroupKFold
+    strange = sorted(set(models) - set(REFIT))
+    if strange:
+        raise ValueError(f"out-of-fold scores are for {REFIT}, not {strange}")
     cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
     y, groups = df["y"].to_numpy(), df["group"].to_numpy()
-    out = {m: np.full(len(df), np.nan) for m in REFIT}
+    out = {m: np.full(len(df), np.nan) for m in models}
     fold = np.full(len(df), -1)
     for k, (tr, te) in enumerate(cv.split(df, y, groups)):
         a, b = df.iloc[tr], df.iloc[te]
         w = training_weights(a, band_weights)
-        out["b"][te] = raw_score(fit_b(a, columns, params_b["C"], w), design(b, columns, impute=True))
-        out["c"][te] = raw_score(fit_c(a, columns, params_c, seed, w), design(b, columns, impute=False))
+        if "b" in models:
+            out["b"][te] = raw_score(fit_b(a, columns, params_b["C"], w), design(b, columns, impute=True))
+        if "c" in models:
+            out["c"][te] = raw_score(fit_c(a, columns, params_c, seed, w), design(b, columns, impute=False))
         fold[te] = k
     return out, fold

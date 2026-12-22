@@ -28,7 +28,9 @@ Enforcement is physical, not procedural:
 
 - `05_split.py` writes the test split to `data/splits/test.parquet`;
 - **nothing in `pipeline/` loads it except `09_evaluate.py`**; 07b and 07c read its
-  `sha256` column alone, to leave its rows out of their folds;
+  `sha256` column alone, to leave its rows out of their folds, and `10_final_fit.py` takes it
+  as training rows for the model that ships, once its reading is kept
+  ([`0028`](../decisions/0028-the-model-that-ships-is-fitted-on-every-fold.md));
 - every access is appended to `data/reports/test_access.log` with a timestamp;
 - if the count exceeds two, `09_evaluate.py` prints that count next to the metric.
 
@@ -46,6 +48,13 @@ read to `reports/test_scores_access.log`, and is not a reason to open the fold. 
 from the file is listed in 0027 before the opening that wrote it, and a reading outside the
 list is a dated side reading. An opening after the first must reproduce it: stage 09
 compares its report with the earlier one's and prints the outcome.
+
+**The model that ships is not the model the fold was read on**
+([`0028`](../decisions/0028-the-model-that-ships-is-fitted-on-every-fold.md)). After the reading is kept, stage 10 fits the same recipe on every fold,
+the test fold among them. That model has no held-out row, and every number quoted for it is
+the refit's. The frozen models can still be read on the fold, and a later opening must
+reproduce the earlier one. The first held-out reading of the released model comes from
+files scored after it was fitted.
 
 **The fold is read on the refit** (estimand §5,
 [`0025`](../decisions/0025-the-test-fold-is-read-on-the-refit.md)). Validate chooses the

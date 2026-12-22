@@ -82,6 +82,16 @@ def test_the_trees_and_the_out_of_fold_refits_take_the_weights():
         assert np.isfinite(weighted[model]).all() and not np.allclose(weighted[model], plain[model])
 
 
+def test_out_of_fold_scores_for_one_model_are_those_of_the_same_folds():
+    df = two_bands()
+    both, fold = oof_scores(df, COLUMNS, {"C": 1.0}, TREES, n_splits=3, seed=1)
+    alone, fold_alone = oof_scores(df, COLUMNS, {}, TREES, n_splits=3, seed=1, models=("c",))
+    assert set(alone) == {"c"} and (fold_alone == fold).all()
+    assert np.array_equal(alone["c"], both["c"])
+    with pytest.raises(ValueError, match="not"):
+        oof_scores(df, COLUMNS, {}, TREES, n_splits=3, seed=1, models=("a",))
+
+
 def test_a_valid_signature_never_raises_the_tree_score():
     rng = np.random.default_rng(3)
     signed = (rng.random(600) < 0.5).astype(float)

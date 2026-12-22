@@ -1,6 +1,6 @@
 .PHONY: help setup lock lint test clean \
         slice force-static force-bytes force-draw force-submit force-collect inject-draw inject-confirm inject-collect pool \
-        pe-gate survey base extract compose compose-run draw label gold-draw gold-import features split baselines train noise-band gold refit calibrate evaluate evaluate-check \
+        pe-gate survey base extract compose compose-run draw label gold-draw gold-import features split baselines train noise-band gold refit calibrate evaluate evaluate-check final \
         all rehearsal
 
 VENV ?= .venv
@@ -40,7 +40,8 @@ GOLD_READ_FLAGS ?=
 # CALIBRATE_FLAGS=--provisional until grade-3 labels exist
 CALIBRATE_FLAGS ?= --provisional
 # EVALUATE_FLAGS=--gold <run> when that run's gold slice lies inside the test fold: evaluate writes the
-# slice's scores at its one opening, and `make gold GOLD_READ_FLAGS="--slice <run> ..."` reads the slice from them
+# slice's scores at its one opening, and `make gold GOLD_READ_FLAGS="--slice <run> ..."` reads the slice from them;
+# --keep-scores writes every test row's score, which later metrics and `make final` read in place of the fold
 EVALUATE_FLAGS  ?=
 # OVERWRITE=--overwrite to replace a stage's outputs; they are written once on purpose
 OVERWRITE       ?=
@@ -192,6 +193,9 @@ evaluate-check:  ## step 12, dry: every check evaluate makes before it opens the
 
 evaluate:  ## step 12: open the test set, once -- deliberately not part of `all` (EVALUATE_FLAGS=--gold <run>)
 	$(PY) pipeline/09_evaluate.py $(EVALUATE_FLAGS)
+
+final:  ## step 13: the model that ships, fitted on every fold -- by hand, and only after evaluate has kept the fold's scores (EVALUATE_FLAGS=--keep-scores)
+	$(PY) pipeline/10_final_fit.py $(OVERWRITE)
 
 all: draw compose-run label features split baselines train noise-band refit calibrate  ## one run end to end from an existing base, stopping before evaluate
 	@echo

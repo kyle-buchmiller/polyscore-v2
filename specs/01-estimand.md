@@ -325,6 +325,13 @@ is that model's. The model fitted on the train fold alone is read beside it, and
 difference is reported. For the refitted model the second reading is on the rows whose
 family has no row among the rows it was fitted on.
 
+**The model that ships is fitted once more, on every fold**
+([`0028`](../decisions/0028-the-model-that-ships-is-fitted-on-every-fold.md)). The reading above is of the recipe as it stood on the test fold's first
+day. A model released later is fitted at the same settings on the train, validate and test
+folds together, once the test fold's reading has been kept. It has no held-out row of its
+own. What is quoted for it is the refitted model's reading, and it is measured only when
+files scored after it was fitted have their labels.
+
 The naive random split is **also computed and reported, clearly labelled optimistic**.
 The gap between it and the temporal split is a deliverable: it is what the model loses on
 files later than everything it learned from.
@@ -620,7 +627,7 @@ short named list — never the document. And 30M rows is past what pandas handle
 comfortably: stage 04 pivots with arrow in artifact-keyed chunks rather than loading the
 matrix whole.
 
-**Estimand version:** `12` · frozen 2026-12-21 · unsigned
+**Estimand version:** `13` · frozen 2026-12-21 · unsigned
 
 | Version | Change |
 |---|---|
@@ -636,9 +643,12 @@ matrix whole.
 | 10 (2026-12-18) | §3 `unwanted` counts as malicious in the training target; `undecidable` stays rate-only — [`0020`](../decisions/0020-unwanted-counts-as-malicious.md) |
 | 11 (2026-12-20) | §3 a sandbox report scoring 8 or more makes the file malicious; a lower score changes nothing — [`0023`](../decisions/0023-a-strong-sandbox-finding-raises-the-label.md) |
 | 12 (2026-12-21) | §5 the test fold is read on the model refitted through the validate window, the horizon gap kept; its second reading is on families it was not fitted on — [`0025`](../decisions/0025-the-test-fold-is-read-on-the-refit.md) |
+| 13 (2026-12-21) | §5 the model that ships is fitted on every fold once the test fold's reading is kept, and is quoted by the refit's reading — [`0028`](../decisions/0028-the-model-that-ships-is-fitted-on-every-fold.md) |
 
-**No results have been produced under any version**, so no version bump here has
-invalidated anything. That stops being true the moment stage 09 runs once.
+**Results exist under version 12.** Stage 09 opened the test fold of run `pool-e` on
+2026-12-21 ([`13`](./13-rescan-pool.md#Pool-runs)). Version 13 changes nothing that reading
+rests on: it says what becomes of the fold afterwards. A later bump must say which results
+it leaves standing.
 
 Record the signatory here when agreed. Any change to §1–§11 requires a version bump and
 a record in `decisions/`.

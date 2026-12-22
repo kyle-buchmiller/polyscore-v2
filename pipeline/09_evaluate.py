@@ -138,6 +138,9 @@ def main() -> None:
     models_dir = run.dir / "models"
     bundles = {b["key"]: b for b in (joblib.load(p) for p in sorted(models_dir.glob("*.joblib"))
                                      if not p.name.startswith("calibrator_"))}
+    spent = sorted(key for key, b in bundles.items() if "fitted_on" in b)
+    if spent:   # stage 10's model holds the fold's rows (decisions/0028): the fold cannot test it
+        raise SystemExit(f"the models {spent} were fitted on the test fold and cannot be read on it.{closed}")
     refits = [key for key, b in bundles.items() if "refit_of" in b]
     seen_by = {key: b.get("family_seen", "family_in_train") for key, b in bundles.items()}
     strange = sorted(set(seen_by.values()) - set(NOT_IN))

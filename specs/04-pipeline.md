@@ -2,13 +2,14 @@
 
 **Scope**
 
-The nine stages, what each reads and writes, and the contract between them.
+The stages, what each reads and writes, and the contract between them.
 
 **Invariants**
 
 - Each stage does one job, reads the previous stage's output, and writes its own.
 - A stage can be re-run without redoing the ones before it.
-- Only stage 09 reads the test split.
+- Only stage 09 reads the test split as a test. Stage 10 takes its rows as training rows, and
+  only after stage 09 has kept the fold's reading.
 - Stage 08 **fits**; stage 09 **measures**. Nothing fits and measures.
 
 **Rendered as a diagram**
@@ -54,6 +55,7 @@ types and will not silently turn a hash into a number.
 | `07d_refit.py` | train + validate, 07's models and parameters | `data/runs/<run_id>/models/{b,c}_refit.joblib`, `refit_oof.parquet`, `refit.manifest.json`, `reports/refit.txt` | scikit-learn, lightgbm |
 | `08_calibrate.py` | validate + models (+ 07d's out-of-fold scores) | `data/runs/<run_id>/models/calibrator_<key>.joblib`, `combiner.json`, `calibration.manifest.json` | scikit-learn |
 | `09_evaluate.py` | models + calibrators + combiner + **test** (+ the `sha256` column of a gold draw) | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log`, `test_scores_<slice>.parquet` for a gold slice inside the fold, `test_scores.parquet` with `--keep-scores`, `evaluation.opening<k>.json` (+ `.txt`) at a later opening | scikit-learn, matplotlib |
+| `10_final_fit.py` | train + validate + **test** as training rows, 07's model (c) and its parameters, the scores 09 kept | `data/runs/<run_id>/final/{c_final.joblib, calibrator_c_final.joblib, final_oof.parquet, final.manifest.json}`, `reports/final.txt` | lightgbm, scikit-learn |
 
 Every stage from 03 on reads through `runs.load_run`, which verifies the run's cohort
 against its base by content hash, and writes once (`--overwrite` is the deliberate
@@ -710,6 +712,34 @@ value the two reports share (`metrics.differences`), and prints whether they agr
 count of openings and what each opening was asked to write are left out of the comparison.
 Each line of `test_access.log` names the flags of its opening.
 
+**10 · final fit.** Fit (c) once more, at the parameters 07 tuned, on every trainable row of
+the train, validate and test folds, and save it as `(c_final)`
+([`0028`](../decisions/0028-the-model-that-ships-is-fitted-on-every-fold.md)). This is the model that ships. The refit is the model as it would have
+stood on the test fold's first day. A model released after the fold was read is later than
+that, and it learns from the fold's rows too. Nothing is tuned here, and nothing is chosen
+from what an opening printed.
+
+**The fold's reading comes first.** The stage exits before it reads a row unless 09 has kept
+the score of every test row of this split (`reports/test_scores.parquet`, with `(c_refit)`
+among its models), and when 07's manifest names another `split_id`. It stops when a fold
+file does not hold the rows 05 counted. Its outputs go under `final/`, apart from `models/`,
+and its bundle names the folds it was fitted on (`fitted_on`). Stage 09 exits before the
+opening when a model under `models/` carries that key.
+
+**The released model has no held-out row.** What is quoted for it is `(c_refit)`'s reading of
+the test fold. Two readings stand in, per band at T, in `reports/final.txt` and the
+manifest:
+
+- **Out of fold.** One family-grouped, label-stratified K-fold over every row at the same
+  parameters (`modelling.oof_scores`, for (c) alone), read on the rows of each fold of the
+  date split beside the count. `final_oof.parquet` holds each row's score.
+- **Beside the refit.** On the test rows, that out-of-fold score less the score `(c_refit)`
+  gave the same rows at the opening, with a 95% interval over resampled rows. The frozen
+  scores come from the kept file, and the read is logged like any other.
+
+**Its calibrator is a stand-in:** Platt scaling on the out-of-fold scores of the test fold's
+rows, the latest the pool holds, saved beside the model and marked provisional.
+
 ## Running
 
 Every stage is a `make` target (`make help` lists them with the run's settings). The
@@ -722,7 +752,9 @@ finish. Both deliberately stop before stage 09: `make evaluate` is invoked by ha
 after the model, calibrator and combiner are all frozen — see
 [`05-evaluation.md`](./05-evaluation.md#Evaluation). `make evaluate-check` is the same stage
 with `--check`: it opens nothing, and is run before that. `EVALUATE_FLAGS=--gold <run>` names a
-gold slice inside the test fold for both. The run is named by `POLYSCORE_RUN_ID`,
+gold slice inside the test fold for both, and `--keep-scores` keeps every test row's score.
+`make final` is run by hand after an opening that kept the scores, and is not part of
+`make all`. The run is named by `POLYSCORE_RUN_ID`,
 `POLYSCORE_COHORT_SIZE`, `POLYSCORE_RANDOM_SEED` and `POLYSCORE_BASE_SNAPSHOT`;
 `BASELINES_FLAGS`, `CALIBRATE_FLAGS` and `OVERWRITE` carry the flags the stages explain.
 Measured 2026-10-06: a second run id from the same base reproduces the first byte for
