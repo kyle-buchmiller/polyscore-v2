@@ -7,7 +7,15 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from polyscore_v2.runs import Run, assertion_pieces, same_split
+from polyscore_v2.io import write_snapshot
+from polyscore_v2.runs import (
+    KEPT_SCORES,
+    KEPT_SCORES_LOG,
+    Run,
+    assertion_pieces,
+    kept_test_scores,
+    same_split,
+)
 
 SCHEMA = pa.schema([("sha256", pa.large_string()), ("scan_role", pa.large_string()),
                     ("instance_number", pa.int64()), ("author", pa.large_string()),
@@ -97,3 +105,20 @@ def test_a_manifest_written_from_another_split_stops_the_stage(tmp_path):
         same_split(tmp_path, "models")
     manifest("models/models.manifest.json")
     assert same_split(tmp_path, "models") is None
+
+
+def test_every_read_of_the_kept_test_scores_is_logged(tmp_path):
+    with pytest.raises(SystemExit, match="--keep-scores"):
+        kept_test_scores(tmp_path, "a reader")
+    assert not (tmp_path / "reports" / KEPT_SCORES_LOG).exists()   # nothing read, nothing logged
+    kept = pd.DataFrame({"sha256": ["a", "b"], "y": [0, 1], "c_refit": [-1.5, 2.0]})
+    write_snapshot(kept, tmp_path / "reports" / KEPT_SCORES, stage="09_evaluate", split_id="s1")
+    for reader in ("the metrics report", "a second reader"):
+        df, manifest = kept_test_scores(tmp_path, reader)
+        pd.testing.assert_frame_equal(df, kept)
+        assert manifest["split_id"] == "s1"
+    lines = (tmp_path / "reports" / KEPT_SCORES_LOG).read_text().splitlines()
+    assert [line.split(" ", 1)[1] for line in lines] == ["the metrics report", "a second reader"]
+    kept.assign(y=[1, 1]).to_parquet(tmp_path / "reports" / KEPT_SCORES, index=False)
+    with pytest.raises(ValueError, match="changed since its manifest"):
+        kept_test_scores(tmp_path, "a third reader")

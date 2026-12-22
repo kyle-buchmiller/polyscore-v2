@@ -54,3 +54,4 @@ than one that records being right.
 | [0024](./0024-bounded-leaves-and-a-wider-tree-search.md) | Tree leaves are bounded and the trees are sized by a wider search | Accepted |
 | [0025](./0025-the-test-fold-is-read-on-the-refit.md) | The test fold is read on the model refitted through the validate window, a horizon short of it (amends estimand §5) | Accepted |
 | [0026](./0026-a-gold-slice-inside-the-test-fold.md) | A gold slice inside the test fold is read from the scores of the one opening | Accepted |
+| [0027](./0027-every-test-row-leaves-the-opening-with-its-score.md) | Every test row leaves the opening with its score, and the fold is opened once more for it (amends 0026) | Accepted |

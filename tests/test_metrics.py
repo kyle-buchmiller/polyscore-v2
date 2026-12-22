@@ -9,6 +9,7 @@ from polyscore_v2.metrics import (
     auc,
     by_gap,
     by_month,
+    differences,
     fmt_by_gap,
     fmt_by_month,
     fmt_gaps,
@@ -120,3 +121,14 @@ def test_the_paired_gap_is_the_difference_of_the_two_aucs_with_an_interval_aroun
     same = paired_gap_by_band(df, better, better, n_boot=50, seed=1)["contested"]
     assert same["gap"] == same["low"] == same["high"] == 0.0      # a scorer against itself
     assert fmt_gaps(gaps).startswith("clean n/a (n=200), contested +0.")
+
+
+def test_two_reports_differ_where_a_shared_value_does_and_where_one_lacks_a_key():
+    earlier = {"models": {"c": {"auc": 0.7, "per_band": [0.5, math.nan]}}, "test_accesses": 1}
+    same = {"models": {"c": {"auc": 0.7, "per_band": [0.5, math.nan]}}, "test_accesses": 1}
+    assert differences(earlier, same) == {"differ": [], "in_one_only": []}
+    later = {"models": {"c": {"auc": 0.71, "per_band": [0.5, 0.6]}, "d": {}}, "test_accesses": 2}
+    found = differences(earlier, later)
+    assert found["differ"] == ["models.c.auc", "models.c.per_band[1]", "test_accesses"]
+    assert found["in_one_only"] == ["models.d"]
+    assert differences({"a": [1, 2]}, {"a": [1, 2, 3]})["differ"] == ["a"]

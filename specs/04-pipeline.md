@@ -53,7 +53,7 @@ types and will not silently turn a hash into a number.
 | `07c_gold.py` | the gold draw + its verdicts, features + labels, 07's parameters (+ a program table, 00b's `bytes.jsonl` or 00d's `frame.parquet`; for a slice inside the test fold, the scores 09 wrote for it) | `data/runs/<run_id>/reports/gold.txt` (+ `.json`), `gold_scores.parquet`; `gold_access.log` of the run the slice was drawn from | scikit-learn, lightgbm |
 | `07d_refit.py` | train + validate, 07's models and parameters | `data/runs/<run_id>/models/{b,c}_refit.joblib`, `refit_oof.parquet`, `refit.manifest.json`, `reports/refit.txt` | scikit-learn, lightgbm |
 | `08_calibrate.py` | validate + models (+ 07d's out-of-fold scores) | `data/runs/<run_id>/models/calibrator_<key>.joblib`, `combiner.json`, `calibration.manifest.json` | scikit-learn |
-| `09_evaluate.py` | models + calibrators + combiner + **test** (+ the `sha256` column of a gold draw) | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log`, `test_scores_<slice>.parquet` for a gold slice inside the fold | scikit-learn, matplotlib |
+| `09_evaluate.py` | models + calibrators + combiner + **test** (+ the `sha256` column of a gold draw) | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log`, `test_scores_<slice>.parquet` for a gold slice inside the fold, `test_scores.parquet` with `--keep-scores`, `evaluation.opening<k>.json` (+ `.txt`) at a later opening | scikit-learn, matplotlib |
 
 Every stage from 03 on reads through `runs.load_run`, which verifies the run's cohort
 against its base by content hash, and writes once (`--overwrite` is the deliberate
@@ -691,6 +691,24 @@ nothing else, and exits when none is one. At the opening it writes
 family markers and the raw score of every model read on the temporal fold. No label and no
 verdict is in it. Stage 07c reads the slice from that file, so one opening serves both
 readings.
+
+**Every row can leave with its score**
+([`0027`](../decisions/0027-every-test-row-leaves-the-opening-with-its-score.md)). With
+`--keep-scores` the stage writes `reports/test_scores.parquet` at the opening: one row per
+test row, with the raw score of every model read on the temporal fold, the probability of
+each model that has a calibrator (`p_<key>`), the family markers, and the fold's own columns
+a metric is read against: the scoring moment, the band and the stratum, the label and its
+grade, `y`, the family key, the engines that answered, the count and the incumbent. The
+stage exits before the opening when the fold lacks one of them. The file holds the fold's
+labels, so it is read through `runs.kept_test_scores` and no other way. That function checks
+the file against its manifest and appends the reader to `reports/test_scores_access.log`.
+
+**A later opening must give the numbers of the earlier one.** The models are frozen and the
+stage fits nothing. When `reports/evaluation.json` is there from an earlier opening of the
+same split, the stage keeps it as `evaluation.opening<k>.json` (and `.txt`), compares every
+value the two reports share (`metrics.differences`), and prints whether they agree. The
+count of openings and what each opening was asked to write are left out of the comparison.
+Each line of `test_access.log` names the flags of its opening.
 
 ## Running
 

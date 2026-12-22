@@ -43,10 +43,22 @@ reports/test_scores_<slice>.parquet, with no label, and stage 07c reads the slic
 slice inside the test fold is read with the fold, in the one opening. Before the opening the
 stage counts the slice's files among the test rows, on the two `sha256` columns alone.
 
+--keep-scores: every test row leaves the opening with its score (decisions/0027). The raw
+score of each model read on the temporal fold, the probability of each that has a calibrator,
+and the fold's own columns a metric is read against (KEPT) are written to
+reports/test_scores.parquet. The file holds the fold's labels: runs.kept_test_scores is the
+one way to read it, and logs each read.
+
+A LATER OPENING MUST GIVE THE NUMBERS OF THE EARLIER ONE. The models are frozen and the stage
+fits nothing, so when a report of an earlier opening is there, the stage keeps it as
+evaluation.opening<k>.json (+ .txt), compares every value the two reports share, and prints
+whether they agree.
+
 Reads : data/runs/<run_id>/models/* + splits/test[_random].parquet; with --gold, the `sha256`
         column of data/gold/<slice>/draw.parquet
 Writes: data/runs/<run_id>/reports/evaluation.txt (+ .json), reliability.png, test_access.log;
-        with --gold, test_scores_<slice>.parquet
+        with --gold, test_scores_<slice>.parquet; with --keep-scores, test_scores.parquet; at a
+        later opening, evaluation.opening<k>.json (+ .txt)
 
 Contract: specs/04-pipeline.md (09 · evaluate), specs/05-evaluation.md.
 """
@@ -72,6 +84,7 @@ from polyscore_v2.logging_setup import configure
 from polyscore_v2.metrics import (
     auc,
     by_month,
+    differences,
     fmt,
     fmt_bands,
     fmt_by_month,
@@ -82,7 +95,7 @@ from polyscore_v2.metrics import (
     reliability,
 )
 from polyscore_v2.modelling import design, raw_score
-from polyscore_v2.runs import fresh, load_run, read_manifest, same_split
+from polyscore_v2.runs import KEPT_SCORES, fresh, load_run, read_manifest, same_split
 
 log = configure()
 
@@ -90,6 +103,12 @@ log = configure()
 NOT_IN = {"family_in_train": "family not in train", "family_in_refit": "family not in the refit"}
 #: The model the reliability diagram is drawn for: the first of these with a calibrator.
 HEADLINE = ("c_refit", "c", "b_refit", "b")
+#: The fold's own columns that leave with the kept scores: what a metric is read against.
+#: see specs/04-pipeline.md § Stage contracts
+KEPT = ("sha256", "scoring_moment", "band_t", "stratum", "provenance", "pi", "label", "grade", "y",
+        "group", "n_responded", "n_malicious", "incumbent_polyscore")
+#: What two openings of one fold may differ in: the count, and what each was asked to write.
+NOT_COMPARED = ("test_accesses", "kept_scores", "gold_slices", "stability", "reproduces")
 
 
 def log_access(run_dir, what: str) -> int:
@@ -109,6 +128,9 @@ def main() -> None:
     ap.add_argument("--gold", nargs="*", default=[], metavar="RUN",
                     help="gold slices whose files are test rows of this run: the score each model gives "
                          "them at this opening is written for stage 07c")
+    ap.add_argument("--keep-scores", action="store_true",
+                    help="write every test row's score from this opening, beside the fold's labels, to "
+                         f"reports/{KEPT_SCORES}: later metrics are read from it and not from the fold")
     a = ap.parse_args()
     run = load_run()
     closed = " The test set was not opened."
@@ -126,6 +148,9 @@ def main() -> None:
     for marker in markers:
         if marker not in names:
             raise SystemExit(f"{test_path} has no {marker} column: re-run 05.{closed}")
+    lacking = [c for c in KEPT if c not in names] if a.keep_scores else []
+    if lacking:
+        raise SystemExit(f"{test_path} has no {lacking} column to keep beside the scores.{closed}")
     split = same_split(run.dir, "models", *(["refit"] if refits else []), "calibration", tail=closed)
     if split is None:
         raise SystemExit(f"{test_path.parent} carries no split_id: re-run 05.{closed}")
@@ -170,10 +195,12 @@ def main() -> None:
             f"  reliability diagram for: ({headline})" if headline else "  no reliability diagram",
             *[f"  gold slice of {s}: {in_fold[s]} of its {len(files)} files are test rows; their scores "
               "would be written for 07c" for s, (files, _) in slices.items()],
+            *([f"  every test row's score would be kept: reports/{KEPT_SCORES}"] if a.keep_scores else []),
             "  test rows per band at T, as 05 counted them: " + json.dumps(dealt.get("test_by_band"))]))
         return
 
-    n_access = log_access(run.dir, "09_evaluate")
+    n_access = log_access(run.dir, " ".join(["09_evaluate", *(f"--gold {s}" for s in slices),
+                                             *(["--keep-scores"] if a.keep_scores else [])]))
     test = pd.read_parquet(test_path)
     test_r = pd.read_parquet(run.dir / "splits" / "test_random.parquet")
     rng = np.random.default_rng(settings.random_seed)
@@ -215,7 +242,7 @@ def main() -> None:
         L += [second("baselines", "4_incumbent", incumbent, m) for m in markers]
     L += ["", "MODELS on test (raw score ranks; calibrated probability for Brier)"]
 
-    scores = {}
+    scores, probs = {}, {}
     for key, b in bundles.items():
         fold = test_r if key == "b_random" else test
         s = raw_score(b["model"], design(fold, b["columns"], impute=b["impute"]))
@@ -224,6 +251,7 @@ def main() -> None:
         entry = {"auc": m}
         if key in calibrators:
             prob, _ = combiner.apply(calibrators[key].predict_proba(s))
+            probs[key] = prob
             entry["prob"] = prob_metrics(fold, prob)
             if key == headline:
                 entry["reliability"] = reliability(fold["y"].to_numpy(dtype="float64"), prob, (1.0 / fold["pi"]).to_numpy(),
@@ -249,6 +277,21 @@ def main() -> None:
         out.setdefault("gold_slices", {})[slice_id] = {"files": len(files), "test_rows": int(len(kept))}
         gold_lines.append(f"gold slice of {slice_id}: the scores of its {len(kept)} test rows of "
                           f"{len(files)} files -> reports/{path.name}, for stage 07c")
+
+    if a.keep_scores:   # every row leaves with its score, so a later metric needs no opening
+        on_fold = [key for key, (fold, _) in scores.items() if fold is test]
+        kept = test[[*KEPT, *markers]].reset_index(drop=True)
+        for key in on_fold:
+            kept[key] = scores[key][1]
+            if key in probs:
+                kept[f"p_{key}"] = probs[key]
+        path = fresh(run.dir / "reports" / KEPT_SCORES, overwrite=True)
+        write_snapshot(kept, path, stage="09_evaluate", run_id=run.run_id, split_id=split, models=on_fold,
+                       calibrated=[key for key in on_fold if key in probs],
+                       calibration=cal_manifest.get("calibration"), test_access=n_access)
+        out["kept_scores"] = {"rows": int(len(kept)), "models": on_fold}
+        gold_lines.append(f"every test row's score: {len(kept)} rows, {len(on_fold)} models -> "
+                          f"reports/{path.name}, read through runs.kept_test_scores")
 
     L.append("")
     if "band_t" in test.columns:
@@ -306,9 +349,29 @@ def main() -> None:
         L.append(f"  AUC spread {fmt(out['stability']['auc_spread'])}   score MAD {fmt(out['stability']['score_mad_pairwise_mean'])}   Spearman {fmt(out['stability']['spearman_pairwise_mean'])}")
 
     L += gold_lines
+    report = run.dir / "reports" / "evaluation.json"
+    if report.exists():   # the models are frozen, so a later opening gives the earlier one's numbers
+        earlier = json.loads(report.read_text())
+        k = earlier.get("test_accesses")
+        if earlier.get("split_id") != split:
+            L.append(f"the report of opening {k} is of split {earlier.get('split_id')}: not compared")
+        else:
+            for kind in (".json", ".txt"):
+                was = report.with_name(f"evaluation.opening{k}{kind}")
+                if not was.exists():
+                    was.write_text(report.with_suffix(kind).read_text())
+            found = differences({key: v for key, v in earlier.items() if key not in NOT_COMPARED},
+                                {key: v for key, v in json.loads(json.dumps(out, default=str)).items()
+                                 if key not in NOT_COMPARED})
+            same = not (found["differ"] or found["in_one_only"])
+            out["reproduces"] = {"opening": k, "same": same, **found}
+            L.append(f"opening {n_access} gives every number opening {k} gave" if same else
+                     f"** opening {n_access} DOES NOT REPRODUCE opening {k}: {len(found['differ'])} values "
+                     f"differ ({', '.join(found['differ'][:8])}); in one report only: "
+                     f"{', '.join(found['in_one_only'][:8]) or 'none'} **")
     text = "\n".join(L) + "\n"
     (run.dir / "reports" / "evaluation.txt").write_text(text)
-    (run.dir / "reports" / "evaluation.json").write_text(json.dumps(out, indent=2, default=str))
+    report.write_text(json.dumps(out, indent=2, default=str))
     print(text)
     log.info("evaluation written", extra={"dir": str(run.dir / "reports"), "test_accesses": n_access})
 

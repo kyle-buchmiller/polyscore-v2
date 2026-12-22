@@ -7,6 +7,7 @@ linkage is verified once, the same way, and an output is never silently overwrit
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -158,6 +159,23 @@ def fresh(path: Path, overwrite: bool) -> Path:
 
 def read_manifest(path: Path) -> dict:
     return json.loads(path.with_suffix(".manifest.json").read_text())
+
+
+#: Where stage 09 keeps the score of every test row, under a run's reports/, and the log of
+#: every read of it. see specs/05-evaluation.md § The look-once rule
+KEPT_SCORES, KEPT_SCORES_LOG = "test_scores.parquet", "test_scores_access.log"
+
+
+def kept_test_scores(run_dir: Path, reader: str) -> tuple[pd.DataFrame, dict]:
+    """The score stage 09 kept for every test row, and the file's manifest. The file holds the
+    fold's labels, so every read is appended to the log beside it, as an opening of the fold is
+    to test_access.log. Any other read of the file is a bug."""
+    path = run_dir / "reports" / KEPT_SCORES
+    if not path.exists():
+        raise SystemExit(f"{path} is not there: stage 09 writes it at an opening with --keep-scores")
+    with (run_dir / "reports" / KEPT_SCORES_LOG).open("a") as f:
+        f.write(f"{dt.datetime.now(dt.UTC).isoformat()} {reader}\n")
+    return read_snapshot(path)
 
 
 # The stages that fit, by the manifest each writes under models/.

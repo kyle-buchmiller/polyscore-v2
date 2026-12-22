@@ -194,6 +194,28 @@ def fmt(x) -> str:
     return "  n/a " if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x:6.3f}"
 
 
+def differences(earlier, later, path: str = "") -> dict[str, list[str]]:
+    """Where two reports part, as dotted paths: `differ` holds the values both carry that are
+    not the same, `in_one_only` the keys one report lacks. Two NaN are the same value.
+    see specs/05-evaluation.md § The look-once rule"""
+    out: dict[str, list[str]] = {"differ": [], "in_one_only": []}
+    if isinstance(earlier, dict) and isinstance(later, dict):
+        for k in sorted(set(earlier) | set(later), key=str):
+            here = f"{path}.{k}" if path else str(k)
+            if k not in earlier or k not in later:
+                out["in_one_only"].append(here)
+                continue
+            for kind, found in differences(earlier[k], later[k], here).items():
+                out[kind] += found
+    elif isinstance(earlier, list) and isinstance(later, list) and len(earlier) == len(later):
+        for i, (x, y) in enumerate(zip(earlier, later, strict=True)):
+            for kind, found in differences(x, y, f"{path}[{i}]").items():
+                out[kind] += found
+    elif not (earlier == later or all(isinstance(v, float) and math.isnan(v) for v in (earlier, later))):
+        out["differ"].append(path)
+    return out
+
+
 def reliability(y, p, w, path: Path, n_bins: int = 10, n_boot: int = 200, seed: int = 0) -> dict:
     """The reliability diagram with a bootstrap band, written to `path`. The band's width is
     the finding: it is what sizes the adjudication budget (specs/05-evaluation.md)."""

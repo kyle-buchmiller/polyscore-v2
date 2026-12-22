@@ -38,6 +38,15 @@ One opening gives two readings (estimand §5): every row, and the rows whose fam
 row in the train fold. Stage 09 computes both in the same run, so the second is not a
 second look.
 
+**The scores can leave the fold, so that the fold stays shut**
+([`0027`](../decisions/0027-every-test-row-leaves-the-opening-with-its-score.md)). An
+opening made with `--keep-scores` writes every row's score beside the fold's labels. A
+metric wanted later is read from that file through `runs.kept_test_scores`, which logs the
+read to `reports/test_scores_access.log`, and is not a reason to open the fold. What is read
+from the file is listed in 0027 before the opening that wrote it, and a reading outside the
+list is a dated side reading. An opening after the first must reproduce it: stage 09
+compares its report with the earlier one's and prints the outcome.
+
 **The fold is read on the refit** (estimand §5,
 [`0025`](../decisions/0025-the-test-fold-is-read-on-the-refit.md)). Validate chooses the
 settings, and stage 07d then fits the model again through the validate window, a horizon
@@ -104,6 +113,7 @@ the pipeline holds:
 | **The refit beside the tuned model** | what do the months before the test fold add? | the refit's AUC less the tuned model's, per band at T, with a 95% interval over resampled rows (0025) |
 | By calendar month | how does a fit age over the fold? | per band at T, each scorer beside the count; a month's band can be a few hundred rows |
 | Temporal vs random split | what does scoring later files cost? | the gap is the finding |
+| Curves and cut-offs | what would a reader of the score see at the colour lines? | from the kept scores (0027), per band at T: the ROC and precision-recall curves, and the confusion matrix with precision, recall and accuracy at 0.2, 0.5 and 0.7; a model's cut-offs are provisional while its calibrator is, so it is also read at the cut-off that flags as many files as the incumbent does |
 | Reliability diagram | do the numbers mean what they say? | dots on the diagonal; a rehearsal at pilot scale |
 | Brier score | ranking and honesty together | report against the base-rate Brier |
 | **ROC-AUC on the §1 slice** | does it work *where it is deployed*? | **this is the headline number, not the pooled one** |
