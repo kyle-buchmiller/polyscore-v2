@@ -78,7 +78,8 @@ showed that the two give the same row.
 - **Five points are left to the scorer,** listed in
   [14](../specs/14-bundle.md#What-a-scorer-has-to-settle). Four are places where the
   evidence production holds differs from what training read. The largest is the two
-  signature facts that do not depend on the day they are computed: seven columns rest on
-  them, among them the valid-signature column, which the trees may only read downwards.
+  signature facts that do not depend on the day they are computed: seven signature columns
+  rest on them, and one static column through the valid-signature column, which the trees
+  may only read downwards.
 - **The stage stops on a tree with uncommitted changes,** because the manifest names the
   commit its feature code came from.

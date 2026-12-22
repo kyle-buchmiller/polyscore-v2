@@ -130,14 +130,14 @@ cases carry.
 | Field | What it is | Read by |
 |---|---|---|
 | `file_family` | `pe` or `elf` | the routing in `file_families` |
-| `scoring_moment` | when the scan being scored was made, UTC | six columns: whether a signature was valid then, the certificate's age and time left, whether it had expired, the age of the compile date |
+| `scoring_moment` | when the scan being scored was made, UTC | eight columns: whether a signature was valid then or had lapsed, whether its certificate had expired, the certificate's age and time left, the age of the compile date and whether it lies in the future, and the vendor-claim column that reads the valid-signature column |
 | `size` | the file's size in bytes | the size and tail columns |
 | `assertions` | one entry per engine that answered the scan. `verdict` is true for malicious, false for benign and null for an answer with no verdict. `malware_family` is the engine's family name | the engine and summary groups |
 | `metadata.exiftool` | `codesize`, `initializeddatasize`, `uninitializeddatasize`, `petype`, `subsystem`, `languagecode`, `companyname`, `productname`, `filedescription`, `originalfilename`, `internalname`, `comments`, `fileversionnumber`, `assemblyversion` | the static group |
 | `metadata.pefile` | `sections` (each with `name`, `entropy`, `raw_size`, `virtual_size`), `compile_date`, `has_debug_info`, `has_export_table`, `has_import_table`, `is_dll`, `is_driver`, `is_exe`, `pdb`, `rich_header_hash_sha256`, `verify_checksum`, `warnings` | the static group |
 | `metadata.lief` | `has_nx`, `is_pie`, `virtual_size`, `libraries`, `imported_functions`, `exported_functions`; and of the Authenticode part `signature_tags`, `signatures` (each with `signers` and `certificates`, which carry `issuer`, `serial_number`, `valid_from`, `valid_to`), `signer.organization`, `certificate_table` | the static and signature groups |
 | `metadata.scan.mimetype.extended` | the scan's description of the file type | the 30 file-type columns |
-| `signature_check` | two facts about the signature that do not depend on the day they are computed, below | seven signature columns |
+| `signature_check` | two facts about the signature that do not depend on the day they are computed, below | seven signature columns and, through `sg_verified`, one static column |
 
 **The two date-free facts.** `verification_skip_cert_time` is the list of flags LIEF's
 signature verification returns when certificate dates are left out of the check
@@ -149,7 +149,8 @@ production parser's stored `verification` is computed against the clock of the d
 was analysed, and its chain walk stops at the first link that fails, so neither stored field
 is these two facts. They decide `sg_mismatch`, `sg_verified`, `sg_verified_lapsed`,
 `sg_robustly_verified`, `sg_failed_robust_verification`, `sg_chain_ok` and
-`sg_chain_broken`.
+`sg_chain_broken`. The static column `st_ver_big_vendor_not_validly_signed` reads
+`sg_verified`, so it rests on them too.
 
 ## The input row
 

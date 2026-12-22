@@ -573,8 +573,8 @@ and in no commit. The stage fitted nothing and read no label.
 - **A scorer that equals `bundle.input_row` equals the training matrix,** on evidence shaped
   as the pool's. That is what the comparison shows, and all it shows.
 - **It does not show that production's evidence gives the same row.** Seven signature
-  columns rest on two facts the stored parser result does not hold, and three more
-  differences are listed in [14](./14-bundle.md#What-a-scorer-has-to-settle). None is
-  measured.
+  columns and one static column rest on two facts the stored parser result does not hold,
+  and three more differences are listed in
+  [14](./14-bundle.md#What-a-scorer-has-to-settle). None is measured.
 - **The 200 golden input rows are rows of training files.** They carry the columns' values
   and the scores, and no hash, label or content of a file.
