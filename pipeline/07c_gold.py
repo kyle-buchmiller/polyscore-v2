@@ -8,17 +8,18 @@ reweighted by 1/pi with the draw's recorded pi_overall:
   1. the cheap label against gold -- within each group of the draw, the share of each verdict;
   2. the band's make-up -- the share of each verdict over both groups;
   3. the scorers against gold -- ROC-AUC of the count at T, the incumbent PolyScore, (b) and
-     (c), adjudicated malicious against adjudicated benign, unwanted and undecidable left out.
+     (c), adjudicated malicious and unwanted against adjudicated benign, undecidable left out:
+     the score's own positive class (decisions/0030).
 
 (b) and (c) are refit as in 07b, on the cheap label, and every gold file is scored out of
 fold. The folds keep a PROGRAM whole: files that share the program key the run was given, the
 byte reader's header build id, or (among the gold files) the adjudicator's group.
 
 Intervals are bootstrap, two ways: files resampled within their group, and whole programs
-resampled. Four side readings are printed and decide nothing: files that cannot start
-labelled by their content, unwanted counted with benign, unwanted counted with malicious,
-and malicious against unwanted alone. Every reading is logged, once its inputs have passed
-every check; the slice is not a tuning set.
+resampled. Five side readings are printed and decide nothing: files that cannot start
+labelled by their content, unwanted left out, that one by content too, unwanted counted with
+benign, and malicious against unwanted alone. Every reading is logged, once its inputs have
+passed every check; the slice is not a tuning set.
 
 Two side runs, each written beside the reading and never over it. `--slice <run>` reads
 another run's slice with this run's refits: the third number alone, logged with that slice.
@@ -55,6 +56,7 @@ import pandas as pd
 from polyscore_v2.config import settings
 from polyscore_v2.gold import (
     GROUPS,
+    HEADLINE,
     READINGS,
     VERDICTS,
     classes,
@@ -398,7 +400,7 @@ def render(out: dict) -> str:
     for reading, e in out["auc"].items():
         sides = [f"{' + '.join(e[k])} ({e['n'][k]['files']} files, {e['n'][k]['programs']} programs)"
                  for k in ("positive", "negative")]
-        kind = "the reading" if reading == "primary" else "side reading"
+        kind = "the reading" if reading == HEADLINE else "side reading"
         lines += ["", f"   {kind} `{reading}`: {sides[0]} against {sides[1]}"]
         for s in out["scorers"]:
             model = s not in BASELINES

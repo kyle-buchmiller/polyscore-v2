@@ -12,6 +12,7 @@ import pytest
 
 from polyscore_v2.gold import (
     GROUPS,
+    HEADLINE,
     READINGS,
     Earlier,
     classes,
@@ -319,25 +320,36 @@ def test_the_shares_of_the_reading_are_reweighted_within_the_group_and_over_the_
     assert sum(v for k, v in got.items() if k.startswith("band|")) == pytest.approx(1.0)
 
 
-def test_the_primary_reading_ranks_malicious_over_benign_and_leaves_the_other_verdicts_out():
+def test_the_reading_that_decides_counts_unwanted_as_malicious():
+    gold, _ = _slice()
+    assert HEADLINE == "unwanted_with_malicious" == next(iter(READINGS))
+    column, positive, negative = READINGS[HEADLINE]
+    assert (column, set(positive), set(negative)) == ("gold", {"malicious", "unwanted"}, {"benign"})
+    assert classes(gold, HEADLINE).tolist() == [1, 1, 0, 1, 0, 1, -1]
+
+
+def test_with_unwanted_left_out_malicious_ranks_over_benign_and_the_other_verdicts_are_left_out():
     gold, scores = _slice()
-    assert classes(gold, "primary").tolist() == [1, 1, 0, 1, 0, -1, -1]
+    assert classes(gold, "unwanted_left_out").tolist() == [1, 1, 0, 1, 0, -1, -1]
     got = measure(gold, scores, np.arange(len(gold)))
-    assert got["auc|primary|count"] == pytest.approx(0.5)          # one value for every file: no ranking
-    assert got["auc|primary|b"] == pytest.approx(1.0)
+    assert got["auc|unwanted_left_out|count"] == pytest.approx(0.5)   # one value for every file: no ranking
+    assert got["auc|unwanted_left_out|b"] == pytest.approx(1.0)
     # The incumbent puts the stayed malicious file (weight 4) under the stayed benign one (weight 4):
     # 16 of the (1 + 1 + 4) x (1 + 4) = 30 weighted pairs are the wrong way round.
-    assert got["auc|primary|incumbent"] == pytest.approx(1 - 16 / 30)
-    assert got["gap_count|primary|b"] == pytest.approx(0.5)
-    assert got["gap_incumbent|primary|b"] == pytest.approx(16 / 30)
-    assert "gap_count|primary|count" not in got and "gap_incumbent|primary|incumbent" not in got
+    assert got["auc|unwanted_left_out|incumbent"] == pytest.approx(1 - 16 / 30)
+    assert got["gap_count|unwanted_left_out|b"] == pytest.approx(0.5)
+    assert got["gap_incumbent|unwanted_left_out|b"] == pytest.approx(16 / 30)
+    assert "gap_count|unwanted_left_out|count" not in got
+    assert "gap_incumbent|unwanted_left_out|incumbent" not in got
 
 
 def test_the_side_readings_move_only_the_rows_they_name():
     gold, scores = _slice()
-    assert set(READINGS) == {"primary", "by_content", "unwanted_with_benign", "unwanted_with_malicious",
+    assert set(READINGS) == {"unwanted_with_malicious", "unwanted_with_malicious_by_content",
+                             "unwanted_left_out", "unwanted_left_out_by_content", "unwanted_with_benign",
                              "malicious_vs_unwanted"}
-    assert classes(gold, "by_content").tolist() == [1, 1, 0, 1, 0, -1, 1]
+    assert classes(gold, "unwanted_left_out_by_content").tolist() == [1, 1, 0, 1, 0, -1, 1]
+    assert classes(gold, "unwanted_with_malicious_by_content").tolist() == [1, 1, 0, 1, 0, 1, 1]
     assert classes(gold, "unwanted_with_benign").tolist() == [1, 1, 0, 1, 0, 0, -1]
     assert classes(gold, "unwanted_with_malicious").tolist() == [1, 1, 0, 1, 0, 1, -1]
     assert classes(gold, "malicious_vs_unwanted").tolist() == [1, 1, -1, 1, -1, 0, -1]

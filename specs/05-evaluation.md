@@ -89,6 +89,10 @@ the pipeline holds:
   and the side readings are the stage's contract
   ([`04-pipeline.md`](./04-pipeline.md#Stage-contracts), 07c). A reading thought of after
   the first look is added as a dated side reading and never replaces one of the three.
+- **Unwanted counts as malicious.** The reading that decides ranks adjudicated `malicious`
+  and `unwanted` together over adjudicated `benign`, the score's own classes
+  ([`0030`](../decisions/0030-the-gold-reading-counts-unwanted-as-malicious.md)). Until
+  2026-12-22 it left `unwanted` out, and that reading is still printed beside it.
 - **Two kinds of error bar.** Files resampled within their group answer for the files of
   this window. Whole programs resampled answer for programs not seen, and that interval is
   the one to quote when the result is carried to another window: copies of one program

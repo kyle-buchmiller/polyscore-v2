@@ -532,8 +532,10 @@ slice and reweighted by `1/π` with the draw's recorded `pi_overall`:
    the part of the band at T the draw speaks for. How many of the band's files lie outside
    both groups is printed beside it.
 3. **The scorers against gold.** ROC-AUC of the count at T, the incumbent PolyScore, (b)
-   and (c), with adjudicated `malicious` as the positive class and adjudicated `benign` as
-   the negative. `unwanted` and `undecidable` rows are left out, as estimand §3 has it.
+   and (c), with adjudicated `malicious` and `unwanted` together as the positive class and
+   adjudicated `benign` as the negative, the classes of estimand §3
+   ([`0030`](../decisions/0030-the-gold-reading-counts-unwanted-as-malicious.md)).
+   `undecidable` rows are left out.
    (b) and (c) are refit as in 07b: `stability_runs` repeats of a label-stratified K-fold
    over every trainable row outside the test fold, 07's parameters, the cheap label as the
    target, and every gold file scored out of fold.
@@ -559,9 +561,13 @@ largest share that would still show none of the group's units 2.5% of the time, 
 being the group's files at their effective number under the weights, or its programs. The
 same cell read the other way has no interval, and the report prints `n/a` for it.
 
-Four side readings are fixed with the stage and decide nothing: the files that cannot
-start labelled by their content (`label_by_content`), `unwanted` counted with `benign`,
-`unwanted` counted with `malicious`, and `malicious` against `unwanted` alone.
+Side readings are printed beside that reading and decide nothing. Four were fixed with the
+stage: `unwanted` left out of both classes, that reading with the files that cannot start
+labelled by their content (`label_by_content`), `unwanted` counted with `benign`, and
+`malicious` against `unwanted` alone. Until 2026-12-22 the first of them was the reading
+that decided, under the name `primary`, and `unwanted` counted with `malicious` was a side
+reading. A fifth is dated 2026-12-22: the deciding reading with the files that cannot start
+labelled by their content.
 
 Every reading appends a line to `reports/gold_access.log` of the run the slice was drawn
 from, once its inputs have passed every check and before the first refit. A run that stops

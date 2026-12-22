@@ -517,3 +517,40 @@ a scratch run outside the pipeline, and the test fold was not read.
 - **So the model does not score ELF files.** A score for them needs labelled ELF files and
   static columns of their own. The stand-in cannot say which engines answer on an ELF file,
   or how well.
+
+**The gold reading that decides, from 2026-12-22.** Wherever the gold slice is read,
+`unwanted` now counts as malicious, as it has in the training target since
+[0020](../decisions/0020-unwanted-counts-as-malicious.md)
+([0030](../decisions/0030-the-gold-reading-counts-unwanted-as-malicious.md)). Nothing was
+read to make the change. Stage 07c has written this reading at every look, and these are the
+figures of the nineteenth, the look of 2026-12-21 above: adjudicated `malicious` and
+`unwanted` (146 files, 48 programs) against adjudicated `benign` (19 files, 9 programs),
+with the weights and the intervals of that look.
+
+| AUC against gold | Reading | Over files | Over programs |
+|---|---|---|---|
+| Count at T | 0.742 | 0.626 to 0.837 | 0.512 to 0.854 |
+| Incumbent | 0.645 | 0.521 to 0.753 | 0.357 to 0.798 |
+| (b) | 0.813 | 0.708 to 0.898 | 0.553 to 0.907 |
+| (b_refit) | 0.825 | 0.726 to 0.905 | 0.593 to 0.914 |
+| (c) | 0.830 | 0.730 to 0.910 | 0.644 to 0.905 |
+| (c_refit) | 0.846 | 0.752 to 0.917 | 0.643 to 0.933 |
+
+| (c_refit) less | Gap | Over files | Over programs |
+|---|---|---|---|
+| the count | +0.104 | −0.017 to +0.231 | −0.062 to +0.305 |
+| the incumbent | +0.201 | +0.072 to +0.336 | +0.044 to +0.461 |
+
+- **The model reads the same and its leads are smaller.** `(c_refit)` reads 0.846 where it
+  read 0.844 with `unwanted` left out. The count rises from 0.701 to 0.742 and the incumbent
+  from 0.563 to 0.645, so the lead over the count falls from +0.143 to +0.104 and the lead
+  over the incumbent from +0.281 to +0.201.
+- **What the leads support has not changed.** The lead over the incumbent is clear of zero
+  under both kinds of interval. The lead over the count is not: both of its intervals reach
+  zero, as they did with `unwanted` left out.
+- **The choice was made with both readings in view.** Which of the two is quoted was decided
+  after both had been printed at two looks, and the one adopted shows the smaller leads.
+- **The tables above keep their figures.** The table of 2026-12-21 is the reading with
+  `unwanted` left out, a side reading from this date under the key `unwanted_left_out`. The
+  table of the twentieth look is this reading on three scorers, with intervals from a
+  resampling of its own, which differ from these in the third decimal.

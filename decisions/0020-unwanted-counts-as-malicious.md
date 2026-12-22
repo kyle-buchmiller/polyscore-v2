@@ -44,5 +44,7 @@ one, a malicious use has usually drawn the attention. Decided by the project own
 - The estimand is version 10. Tables written under an earlier version keep their old
   `trainable` column: stage 03 has to run again before any later stage of that run.
 - The gold report's primary reading is still `malicious` against `benign` with `unwanted`
-  set aside. The reading that matches the new target is `unwanted_with_malicious`.
+  set aside. The reading that matches the new target is `unwanted_with_malicious`. From
+  2026-12-22 that reading is the one that decides
+  ([0030](./0030-the-gold-reading-counts-unwanted-as-malicious.md)).
 - A file the engines call a dual-use tool by consensus is now a positive example.

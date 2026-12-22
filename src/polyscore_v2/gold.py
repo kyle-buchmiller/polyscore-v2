@@ -261,14 +261,18 @@ def exact_ends(point: Mapping[str, float], ends: Mapping[str, tuple[float, float
 
 _MAL, _UNW, _BEN = str(Label.MALICIOUS), str(Label.UNWANTED), str(Label.BENIGN)
 #: reading -> (the column the verdict is read from, the positive class, the negative class).
-#: The first decides; the rest are side readings. see specs/04-pipeline.md § Stage contracts
+#: see specs/04-pipeline.md § Stage contracts
 READINGS = {
-    "primary": ("gold", (_MAL,), (_BEN,)),
-    "by_content": ("gold_by_content", (_MAL,), (_BEN,)),
-    "unwanted_with_benign": ("gold", (_MAL,), (_BEN, _UNW)),
     "unwanted_with_malicious": ("gold", (_MAL, _UNW), (_BEN,)),
+    "unwanted_with_malicious_by_content": ("gold_by_content", (_MAL, _UNW), (_BEN,)),
+    "unwanted_left_out": ("gold", (_MAL,), (_BEN,)),
+    "unwanted_left_out_by_content": ("gold_by_content", (_MAL,), (_BEN,)),
+    "unwanted_with_benign": ("gold", (_MAL,), (_BEN, _UNW)),
     "malicious_vs_unwanted": ("gold", (_MAL,), (_UNW,)),
 }
+#: The reading that decides: the score's own positive class, unwanted counted as malicious
+#: (decisions/0020, decisions/0030). Every other reading is a side reading.
+HEADLINE = "unwanted_with_malicious"
 
 
 def classes(gold: pd.DataFrame, reading: str) -> np.ndarray:

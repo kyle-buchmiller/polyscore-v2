@@ -56,3 +56,4 @@ than one that records being right.
 | [0026](./0026-a-gold-slice-inside-the-test-fold.md) | A gold slice inside the test fold is read from the scores of the one opening | Accepted |
 | [0027](./0027-every-test-row-leaves-the-opening-with-its-score.md) | Every test row leaves the opening with its score, and the fold is opened once more for it (amends 0026) | Accepted |
 | [0028](./0028-the-model-that-ships-is-fitted-on-every-fold.md) | The model that ships is fitted on every fold, after the test fold's reading is kept (amends estimand §5) | Accepted |
+| [0030](./0030-the-gold-reading-counts-unwanted-as-malicious.md) | The gold reading that decides counts unwanted as malicious (amends 0020) | Accepted |
