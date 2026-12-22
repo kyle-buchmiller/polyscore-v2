@@ -51,7 +51,7 @@ released model nobody has measured, or a measured model that is stale.
 ## Alternatives considered
 
 - **Release the refit, the model that was measured.** The measured artefact and the
-  released one would be the same file. It would also be nine months stale on its first
+  released one would be the same file. It would also be eight months stale on its first
   day, in a pool where three and a half months of rows moved the hard bands by 0.02 to
   0.03.
 - **Hold the last months back as a new test fold for the released model.** The released
