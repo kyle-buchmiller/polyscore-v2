@@ -44,14 +44,14 @@ types and will not silently turn a hash into a number.
 | `03a_sandbox_findings.py` | run cohort, the pool's day files | `data/runs/<run_id>/sandbox_findings.parquet` (+ manifest) | pandas, the `zstd` CLI |
 | `03_label.py` | run cohort + the base's assertions (+ 03a's sandbox findings) | `data/runs/<run_id>/labels.parquet`, `labels.report.txt` | pandas |
 | `03b_gold_draw.py` | run cohort + labels; with `--continues`, the earlier run's and its gold draw; with `--fold test`, the `sha256` column of **test** and no other, the columns of the labels and the cohort that the draw records, the manifests of the labels and of the split, and of each excluded slice its draw manifest and its `hashes.txt`, or the `sha256` column of its recorded draw when that slice was itself drawn across a fold (+ with `--verify`, the slice's recorded draw, its manifest and its `hashes.txt`) | `data/gold/<run_id>/draw.parquet` (+ manifest), `review.csv`, `hashes.txt`; with `--continues`, `new_hashes.txt`; with `--fold test`, the same three files under `data/gold/<slice>/`, and with `--verify` nothing | pandas |
-| `03c_gold_import.py` | the adjudicator's verdict table + the gold draw's sheet (+ for a slice signed off in part, the list of its sheet lines) | `data/gold/<run_id>/verdicts.parquet` (+ manifest) | pandas |
+| `03c_gold_import.py` | the adjudicator's verdict table + the gold draw's sheet (+ for a slice signed off in part, the list of its sheet lines); with `--slice`, the recorded draw of a slice drawn across a fold and its queue | `data/gold/<run_id>/verdicts.parquet` (+ manifest); with `--slice`, the same file under `data/gold/<slice>/` | pandas |
 | `03d_static_block.py` | run cohort, the pool's day files, the local signature read's records, optionally the resources pull's day files | `data/runs/<run_id>/static_block.parquet` (manifest carries the column vocabulary) | pandas, numpy, the `zstd` CLI |
 | `04_features.py` | run cohort + assertions (+ 03d's static block) | `data/runs/<run_id>/features.parquet` (manifest carries the column groups) | pandas, numpy |
 | `05_split.py` | features + labels | `data/runs/<run_id>/splits/{train,validate,test}.parquet` (+ `*_random.parquet`), `splits.manifest.json` | pandas |
 | `06_baselines.py` | splits (not test) | `data/runs/<run_id>/reports/baselines.txt` (+ `.json`) | scikit-learn |
 | `07_train.py` | train + validate (+ random) | `data/runs/<run_id>/models/{a,b,c,b_random,b_verdicts}.joblib`, `models.manifest.json` | scikit-learn, lightgbm |
 | `07b_noise_band.py` | features + labels (minus the test fold's rows) + 07's parameters | `data/runs/<run_id>/reports/noise_band.txt` (+ `.json`) | scikit-learn, lightgbm |
-| `07c_gold.py` | the gold draw + its verdicts, features + labels, 07's parameters (+ a program table, 00b's `bytes.jsonl` or 00d's `frame.parquet`; for a slice inside the test fold, the scores 09 wrote for it) | `data/runs/<run_id>/reports/gold.txt` (+ `.json`), `gold_scores.parquet`; `gold_access.log` of the run the slice was drawn from | scikit-learn, lightgbm |
+| `07c_gold.py` | the gold draw + its verdicts, features + labels, 07's parameters (+ a program table, 00b's `bytes.jsonl` or 00d's `frame.parquet`; for a slice inside the test fold, the scores 09 wrote for it); for a slice drawn across a fold, its draw, the imported part, three columns of the features, the `sha256` column of **test** and the scores 09 wrote for the slice, and neither the labels nor 07's parameters | `data/runs/<run_id>/reports/gold.txt` (+ `.json`), `gold_scores.parquet`; `gold_access.log` of the run the slice was drawn from; for a slice drawn across a fold, `reports/gold_<slice>_test.txt` (+ `.json`), `gold_<slice>_test_scores.parquet` and `data/gold/<slice>/gold_access.log` | scikit-learn, lightgbm |
 | `07d_refit.py` | train + validate, 07's models and parameters | `data/runs/<run_id>/models/{b,c}_refit.joblib`, `refit_oof.parquet`, `refit.manifest.json`, `reports/refit.txt` | scikit-learn, lightgbm |
 | `08_calibrate.py` | validate + models (+ 07d's out-of-fold scores) | `data/runs/<run_id>/models/calibrator_<key>.joblib`, `combiner.json`, `calibration.manifest.json` | scikit-learn |
 | `09_evaluate.py` | models + calibrators + combiner + **test** (+ the `sha256` column of a gold draw); with `--from-kept`, the scores it kept and that column, and neither the models nor the fold | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log`, `test_scores_<slice>.parquet` for a gold slice inside the fold, `test_scores.parquet` with `--keep-scores`, `evaluation.opening<k>.json` (+ `.txt`) at a later opening; with `--from-kept`, `test_scores_<slice>.parquet` and a line in `test_scores_access.log`, and nothing else | scikit-learn, matplotlib |
@@ -371,9 +371,10 @@ the same is reported with the dtype or the column order behind it, and is not a 
 **The draw is blind until the sign-off.** The sheet carries no stratum. In every mode the
 stage prints counts per stratum and never the stratum, side, label, reason or band of a
 file, and nobody reads any of those for a drawn file before its verdict is signed off. The
-weights of such a slice exist only once a part of it is signed off, and its import and its
-reading are not built ([`99`](./99-open-questions.md#Blocking-a-real-model)). The draw
-itself is `src/polyscore_v2/gold.py`.
+weights of such a slice exist only once a part of it is signed off. Stage 03c fixes them at
+the import, and stage 07c reads the part
+([`0034`](../decisions/0034-the-import-and-the-reading-of-a-fold-slice.md)).
+The draw itself is `src/polyscore_v2/gold.py`.
 
 **03c · gold import.** The adjudicator's table becomes grade-3 rows. The stage reads a
 tab-separated table with one row per file of the sheet (`n`, `sha256`, `group`, `verdict`,
@@ -412,6 +413,51 @@ analyst's verdict on any basis but `copy`. The rows carry the two as `basis` and
 `analyst_label`, and the manifest counts the rows on each basis (`by_basis`). No reading
 uses either column. They record how a label of record came about, since a rule of the
 sign-off changes the label and never the analyst's report.
+
+**A slice drawn across a fold is imported by its name, under the run it was drawn from**
+([`0034`](../decisions/0034-the-import-and-the-reading-of-a-fold-slice.md)). A slice is one
+drawn across a fold when its draw manifest carries a `fold` key, whatever its value. The
+stage asks that manifest for the `run_id`, the `fold` and the hash of the draw, and for no
+other key, because a draw that a script recorded lacks the others. `--slice` names the
+slice, and its files are under `data/gold/<slice>/`. The stage stops when such a slice is
+reached without `--slice`, and when the run at hand, `POLYSCORE_RUN_ID`, is not the run the
+manifest names. The sheet is the queue: `hashes.txt` must list the files of `draw.parquet`
+whose `queue_n` is above 0, in that order, and the stage stops otherwise. The part is the
+lines that `--lines` names, or the whole queue without it, and the table is checked against
+the part as for any slice. `--slice` with a slice that was not drawn across a fold is
+refused unless it names the run at hand, and such a slice is imported exactly as before.
+
+**Within every stratum the signed-off files must be its first `k`.** The order is the
+draw's `order_in_stratum`, and `k` may be 0 and may differ between strata. The first `k`
+files of a stratum are a simple random sample of it, so a part that meets the check is a
+stratified random sample of the eligible files, whether or not it is a prefix of the queue.
+A part that passes a file over and holds a later file of the same stratum is refused. The
+message says in how many strata that is so. It names no file and no stratum, because either
+would say which stratum a file of the sheet is in. A file that is passed over with no later
+file of its stratum in the part passes the check, and its stratum ends before it. The check
+cannot see why a stratum ends where it does. The part is a random sample when the depth of
+a stratum was not chosen by what its files turned out to be: a queue cut where the reading
+stopped is one, and a stratum cut short because its next file was hard is not, since the
+files before it then hold too few hard files. The stage also stops when the draw does not
+hold each stratum as one order from 0 with one size, and when a signed-off file is not a
+file of the draw.
+
+**The weights of the part are fixed at the import.** A file's inclusion probability within
+the slice is `pi_gold = k / n_eligible`, for the `k` signed-off files of its stratum and the
+stratum's size. `verdicts.parquet` carries four more columns for such a slice:
+`gold_stratum`, `k`, `n_eligible` and `pi_gold`. The manifest records the `slice`, the
+`fold` as the draw names it and `strata`, which gives every stratum of the draw its
+`eligible` and its `signed_off` files. A stratum with no signed-off file is in the manifest
+with 0 and is named in the output, since a reading of the part speaks for the fold without
+it. A longer part is a new import, made with `--overwrite`, and it changes `k` and so the
+weight of every file of the stratum. As for any slice, `--overwrite` removes the earlier
+import before the table is checked, so an import that is then refused leaves none. The
+stage prints the eligible and signed-off counts of each stratum and the counts of the
+verdicts, and never the stratum of a file. A round holds one file of each stratum, so the
+counts of a part that ends inside a round still show which strata the rest of that round is
+in, and the stratum of its last file when one is left. A part of whole rounds shows nothing
+of a file that is not signed off. The checks are `fold_queue` and `fold_part` in
+`src/polyscore_v2/gold.py`.
 
 **03d · static block.** Build one row per cohort file of signature and static-metadata
 columns for stage 04 ([`0021`](../decisions/0021-signature-and-static-metadata-are-model-inputs.md)). It reads the pool's day files, which carry the analyzers'
@@ -722,6 +768,70 @@ slice's files were read. A part whose files are all test rows of the run at hand
 from the test read's scores, exactly as a whole slice inside the fold is, and a part with
 files on both sides of the test cut stops the stage. Without a `part` in the manifest the
 stage stops unless every drawn file has a verdict.
+
+**A slice drawn across a fold has a reading of its own**
+([`0034`](../decisions/0034-the-import-and-the-reading-of-a-fold-slice.md)). `--slice` names
+the slice, and the stage takes this path when the draw manifest carries a `fold` key. The
+reading of a slice of one band, above, is unchanged. The slice belongs to the run its draw
+manifest names, and the stage stops under any other run. It reads the part stage 03c
+imported. The other files of the slice have no verdict, and the stage uses nothing of them
+but their stratum and their place in its order, to check the part. Every file of the part
+must be a test row of the run, and the scores are the ones stage 09 wrote for the slice,
+`reports/test_scores_<slice>.parquet`, checked as for a slice inside the test fold. Nothing
+is refit, so `--hold-family` is refused, and the labels and 07's parameters are not read.
+Of the features the stage reads three columns, the file, the count at T and the incumbent
+PolyScore: the frame of a pool-sized run is not read whole, and its content hash is not
+checked on this path. The stage recomputes the part from the draw and the imported files.
+It stops unless the four columns of the import and the `strata` of its manifest are what it
+finds: the `k` of a stratum is the number of its imported rows, and those rows are the
+stratum's first `k`. It also stops when the verdicts were imported against another draw,
+when the draw records another split than the one under `splits/`, and when a file of the
+part has no row in the features.
+
+**A file weighs `1 / (pi x pi_gold)`, and every number is given per scope.** `pi` is the
+cohort's inclusion probability as the draw recorded it, and `pi_gold` is the import's. A
+scope is a set of strata. `fold` holds every stratum, each band holds its two, and
+`contested+leaning_malicious` holds the strata of those two bands together. The scopes
+follow from the bands the draw holds. A stratum with no signed-off file is in no scope. The
+scope then speaks for the eligible files of its other strata, and the report names the
+strata left out. A scope left with no stratum is not read, and the report lists it.
+
+**The numbers of a scope are the three of the stage.** The make-up is the weighted share of
+each verdict over the scope. The cheap label against gold is given within each stratum, as
+the share of each verdict with the files and the programs of every cell, and it is read the
+other way per scope: of the files of a verdict, the weighted share on each side of the
+cheap label. The scorers against gold are ROC-AUC, raw and reweighted, of the count at T,
+the incumbent PolyScore and each of (b), (c) and their refits that the scores hold, with
+the gaps over the count and the incumbent. Every reading of the stage is computed for every
+scope. The reading that decides is the same as for any slice, and the others are side
+readings. For every scope and reading both classes are given as files, as programs and as
+effective files, Kish's number under the weights. The text report prints the reading that
+decides for every scope and the side readings for `fold` alone, and the JSON holds every
+reading for every scope.
+
+**One set of resamples serves every scope.** The intervals are 95% percentile intervals
+over `--resamples` resamples, drawn the same two ways: files resampled within their
+stratum, and whole programs resampled. Each resample is of the whole part, and a scope's
+number on it is computed from the resampled rows of the scope's strata, so the resamples do
+not depend on the scopes read. A share of exactly 0 or 1, within a stratum or in a make-up,
+gets the exact bound at the effective files of that stratum or scope, or at its programs,
+and the same share read the other way has no interval. A stratum that holds one signed-off
+file cannot vary when files are resampled within their stratum, and the report says how
+many strata do. A program is the same union of keys as above: the program table, the header
+build id and the adjudicator's group.
+
+**The look at such a slice is logged beside its draw.** The slice is named after no run, so
+its log is `data/gold/<slice>/gold_access.log`, and the stage makes no folder for the slice
+under `data/runs/`. The line is written after the last check of the inputs. It names the
+run, says that the reading is from the test read, and gives the files of the part out of
+the queue and the start of the verdicts' hash. The three files are written under the run,
+as `gold_<slice>_test`: the report, its JSON, and one row per file with its stratum,
+verdicts, program, weights, scores and family markers. The header of the report gives the
+slice, the run and the fold, the part with each stratum's `k` of its eligible files, how
+the weights follow, the keys of a program, where the scores come from and the family
+markers. Slices are read apart: no number of this stage pools two slices. The reading is
+`read_fold` in the stage, over `fold_weights`, `fold_scopes`, `measure_fold` and
+`fold_reading` in `src/polyscore_v2/gold.py`.
 
 **07d · refit.** Fit (b) and (c) again, at the parameters 07 tuned, on the refit rows 05
 marked, and save each beside the tuned model, as `(b_refit)` and `(c_refit)`

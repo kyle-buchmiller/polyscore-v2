@@ -34,9 +34,11 @@ NOISE_FLAGS     ?=
 # GOLD_FLAGS=--fold test --slice <name> --stream N draws a slice across the run's test fold; --verify recomputes it
 GOLD_FLAGS      ?=
 # GOLD_IMPORT_FLAGS=--verdicts <table> --signed-off "<who>, <date>" [--content <table>] for the gold import
+# GOLD_IMPORT_FLAGS=--slice <name> --lines <file> ... imports a signed-off part of a slice drawn across a fold
 GOLD_IMPORT_FLAGS ?=
 # GOLD_READ_FLAGS=--programs <parquet of sha256, program> for the gold reading; --bytes names 00b's bytes.jsonl
 # or 00d's frame.parquet; --slice <run> reads that run's slice; --hold-family holds a gold file's family out
+# GOLD_READ_FLAGS=--slice <name> reads the imported part of a slice drawn across a fold, under its run
 GOLD_READ_FLAGS ?=
 # CALIBRATE_FLAGS=--provisional until grade-3 labels exist
 CALIBRATE_FLAGS ?= --provisional

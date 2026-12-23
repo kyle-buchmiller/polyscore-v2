@@ -114,7 +114,8 @@ the pipeline holds:
 - **What it does not.** A calibration curve. Two hundred files, of which only the
   `malicious` and `benign` ones enter, cannot fill the bins of one, so stage 08 stays
   provisional until a larger adjudicated set exists.
-- **Every look is logged** to `reports/gold_access.log`, as the test split's are.
+- **Every look is logged** to `reports/gold_access.log`, as the test split's are. A slice
+  drawn across a fold has its log beside its draw.
 - **A slice inside the test fold is read with it.** Its files' scores leave stage 09 at the
   one opening, and stage 07c reads the slice from them, on the models the fold was opened
   for ([`0026`](../decisions/0026-a-gold-slice-inside-the-test-fold.md)). The look is logged with the slice like any other. Until the fold
@@ -127,6 +128,23 @@ the pipeline holds:
   verdicts is logged with the slice like any other. The reading is outside the list that
   [`0027`](../decisions/0027-every-test-row-leaves-the-opening-with-its-score.md) fixed, so
   it is dated: 2026-12-23.
+- **A slice drawn across a fold is read by itself, in scopes**
+  ([`0034`](../decisions/0034-the-import-and-the-reading-of-a-fold-slice.md)). Its part is
+  the files signed off so far, in every stratum the first `k` of the draw's order, and
+  stage 03c fixes the weights when it imports them: a file weighs `1 / (pi x pi_gold)` with
+  `pi_gold = k / n_eligible`. Stage 07c gives the three numbers for the fold, for each band,
+  and for the contested and leaning-malicious bands together, from the scores of the test
+  read. A number speaks for the eligible files of the strata its scope reads: the rows of
+  the fold less the files of the slices the draw left out, and less any stratum with no
+  signed-off file. The reading that decides and the two kinds of error bar are the same,
+  with files resampled within their stratum, and one set of resamples serves every scope.
+  A number for the whole fold leans on few files, because the weights are far from equal,
+  so the report prints the effective number of files beside every class. The looks are
+  logged beside the draw, in `data/gold/<slice>/gold_access.log`. No number pools two
+  slices: this slice is set beside the slices of one band and is never added to them. The
+  reading was fixed before any verdict of such a slice was joined to a stratum or a score.
+  It gives no calibration curve and no number that rests on a probability
+  ([`99`](./99-open-questions.md#Blocking-a-real-model)).
 - **A side run decides nothing.** Another run's refits read against this slice, and the
   same reading with each gold file's family held out of its training folds, are dated side
   runs of stage 07c. They are written beside the reading and logged with the slice. A wider

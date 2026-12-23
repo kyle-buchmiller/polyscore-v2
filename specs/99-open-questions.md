@@ -271,20 +271,20 @@ only access.
   applied to that slice. It would be a dated revision of its verdicts and one more logged
   look at it, and until it is settled the two slices do not carry the same label rule.
 - **Two slices in one reading.** Each slice, and each part of one, is read by itself, with
-  its own draw, its own weights and its own log. How two slices are pooled into one reading
-  is not defined: the draws come from different runs, each with its own pools and its own
-  chances of being drawn. Open: a pooled reading and what it would speak for, or a rule
-  that slices are set side by side and never pooled.
-- **The import and the reading of a slice drawn across the fold.** Stage 03b draws such a
-  slice ([`0033`](../decisions/0033-a-gold-slice-drawn-across-the-test-fold.md),
-  [`04`](./04-pipeline.md#Stage-contracts)), and stages 03c and 07c cannot take it yet. Its
-  weights exist only once a part is signed off: the inclusion probability of a file is
-  `k / n_eligible` for the `k` files of its stratum that are signed off, and the draw
-  records `n_eligible` and no probability. Open: an import that checks that the signed-off
-  files of every stratum are exactly its first `k` by `order_in_stratum`, and that records
-  `k`; a reading that gives its numbers per band and for the whole fold, where stage 07c
-  reads two groups of one band; and where the access log of such a slice lives. Stage 07c
-  keeps the log under the run a slice is named after, and this slice is named after none.
+  its own draw, its own weights and its own log. **Answered 2026-12-23**
+  ([`0034`](../decisions/0034-the-import-and-the-reading-of-a-fold-slice.md)): slices are
+  set side by side and never pooled. The draws come from different populations, one band of
+  one run or every band of a fold, each with its own chances of being drawn, and the
+  weights of a slice drawn across a fold would swamp the others.
+- **The import and the reading of a slice drawn across the fold.** **Answered 2026-12-23**
+  ([`0034`](../decisions/0034-the-import-and-the-reading-of-a-fold-slice.md),
+  [`04`](./04-pipeline.md#Stage-contracts)): stage 03c imports a signed-off part of such a
+  slice and fixes its weights, stage 07c reads the part in scopes, and the looks are logged
+  beside the draw. Still open: the first reading of `test-a`, which waits for the sign-off
+  of a part of it, and until then nothing of that slice is imported or read; whether a part
+  of the slice serves as the calibration set, and with it every number that rests on a
+  probability, under the item on the probability against adjudicated files in this
+  section; and the top-up of the queue, the next item.
 - **Topping up a slice drawn across the fold.** The order is made for it: more rounds only
   extend the queue, and a larger `--keep` changes no row recorded before
   ([`04`](./04-pipeline.md#Stage-contracts)). It is not built. Stage 03b stops when the

@@ -61,3 +61,4 @@ than one that records being right.
 | [0031](./0031-there-is-no-combiner.md) | There is no combiner, and the score is the calibrated output of the model (supersedes 0005) | Accepted |
 | [0032](./0032-a-gold-slice-can-be-signed-off-in-part.md) | A gold slice can be signed off in part, and malicious content decides the label (amends 0026) | Accepted |
 | [0033](./0033-a-gold-slice-drawn-across-the-test-fold.md) | A gold slice is drawn across the test fold, every band, in an order whose every prefix is a sample | Accepted |
+| [0034](./0034-the-import-and-the-reading-of-a-fold-slice.md) | A gold slice drawn across a fold gets its weights at the sign-off, and is read by itself in scopes | Accepted |

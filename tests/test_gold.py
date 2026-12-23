@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from polyscore_v2.gold import (
+    FOLD_PART,
     GROUPS,
     HEADLINE,
     READINGS,
@@ -22,12 +23,20 @@ from polyscore_v2.gold import (
     effective_n,
     empty_cell,
     exact_ends,
+    fold_classes,
     fold_draw,
     fold_eligible,
+    fold_exact_ends,
+    fold_part,
+    fold_queue,
+    fold_reading,
+    fold_scopes,
     fold_strata,
+    fold_weights,
     interval,
     is_fold_draw,
     measure,
+    measure_fold,
     pools,
     resamples,
     rows_of_slice,
@@ -660,6 +669,157 @@ def test_an_analysts_verdict_with_no_basis_column_must_be_the_verdict():
         verdict_rows(table.assign(analyst_verdict=["benign", *table["verdict"][1:]]), sheet)
 
 
+def _recorded(keep: int = 6, rounds: int = 4) -> tuple[pd.DataFrame, list[str]]:
+    """A draw across a fold of five strata of unequal size, and its queue: nineteen files in four
+    rounds, with files recorded below the queue. Every file was drawn into its run at 1 in 1."""
+    drawn, queue, _ = fold_draw(_eligible(), _rng(), keep=keep, rounds=rounds)
+    return drawn.assign(pi=1.0), queue
+
+
+def _first(drawn: pd.DataFrame, depth: Mapping[str, int]) -> list[str]:
+    """The first files of each stratum in the draw's order, as many as `depth` says."""
+    return [s for name, k in depth.items()
+            for s in drawn.loc[(drawn["gold_stratum"] == name) & (drawn["order_in_stratum"] < k), "sha256"]]
+
+
+def test_the_queue_of_a_fold_draw_is_its_queued_files_in_queue_order():
+    drawn, queue = _recorded()
+    assert fold_queue(drawn) == queue == fold_queue(drawn.sample(frac=1.0, random_state=0))
+    assert len(queue) == 19 < len(drawn)                        # files are recorded below the queue
+    for damaged in (drawn.assign(queue_n=drawn["queue_n"].replace(2, 1)), drawn[drawn["queue_n"] != 1]):
+        with pytest.raises(ValueError, match="do not run from 1"):
+            fold_queue(damaged)
+    with pytest.raises(ValueError, match="no column"):
+        fold_queue(drawn.drop(columns="queue_n"))
+
+
+def test_any_prefix_of_the_queue_is_a_part_and_each_stratum_gives_its_first_files():
+    drawn, queue = _recorded()
+    by_file = drawn.set_index("sha256")
+    for p in range(len(queue) + 1):
+        rows, strata = fold_part(drawn, queue[:p])
+        assert list(rows.columns) == ["sha256", *FOLD_PART] and rows["sha256"].tolist() == queue[:p]
+        depth = by_file.loc[queue[:p], "gold_stratum"].value_counts()
+        assert {name: c["signed_off"] for name, c in strata.items()} == {
+            name: int(depth.get(name, 0)) for name in drawn["gold_stratum"].unique()}
+        assert (rows["k"] == rows["gold_stratum"].map(depth)).all()
+        assert (rows["n_eligible"].to_numpy() == by_file.loc[queue[:p], "n_eligible"].to_numpy()).all()
+        assert (rows["pi_gold"] == rows["k"] / rows["n_eligible"]).all()
+    assert {name: c["eligible"] for name, c in strata.items()} == {
+        "clean|benign": 30, "clean|positive": 12, "contested|benign": 3, "contested|positive": 5,
+        "leaning_malicious|positive": 9}
+
+
+def test_a_part_may_go_to_a_depth_of_its_own_in_each_stratum():
+    drawn, queue = _recorded()
+    depth = {"clean|benign": 4, "clean|positive": 1, "contested|benign": 0, "contested|positive": 3,
+             "leaning_malicious|positive": 2}
+    files = _first(drawn, depth)
+    assert set(files) <= set(queue) and files != queue[:len(files)]     # no prefix of the queue
+    rows, strata = fold_part(drawn, files[::-1])
+    assert rows["sha256"].tolist() == files[::-1]                       # in the order given
+    assert strata == {"clean|benign": {"eligible": 30, "signed_off": 4},
+                      "clean|positive": {"eligible": 12, "signed_off": 1},
+                      "contested|benign": {"eligible": 3, "signed_off": 0},     # counted, with no file
+                      "contested|positive": {"eligible": 5, "signed_off": 3},
+                      "leaning_malicious|positive": {"eligible": 9, "signed_off": 2}}
+    chance = {name: group.unique().tolist() for name, group in rows.groupby("gold_stratum")["pi_gold"]}
+    assert chance == {"clean|benign": [4 / 30], "clean|positive": [1 / 12], "contested|positive": [3 / 5],
+                      "leaning_malicious|positive": [2 / 9]}
+
+
+def test_a_part_that_passes_a_file_over_is_refused_and_names_no_file_and_no_stratum():
+    drawn, queue = _recorded()
+    part = queue[:12]                   # two rounds of five strata, and two files of the third
+    # A file of the first round is left out, and the second round's file of its stratum is not.
+    with pytest.raises(ValueError, match="in 1 of the 5 strata") as refused:
+        fold_part(drawn, [s for s in part if s != queue[0]])
+    said = str(refused.value)
+    assert not any(s in said for s in drawn["sha256"])
+    assert not any(name in said for name in drawn["gold_stratum"].unique())
+    with pytest.raises(ValueError, match="in 2 of the 5 strata"):
+        fold_part(drawn, [s for s in part if s not in queue[:2]])
+
+
+def test_a_file_left_out_with_no_later_file_of_its_stratum_still_leaves_a_part():
+    drawn, queue = _recorded()
+    left_out = queue[6]                 # of the second round, and the part ends with that round
+    rows, strata = fold_part(drawn, [s for s in queue[:10] if s != left_out])
+    name = drawn.set_index("sha256").loc[left_out, "gold_stratum"]
+    assert {c["signed_off"] for other, c in strata.items() if other != name} == {2}
+    assert strata[name]["signed_off"] == 1 and len(rows) == 9
+
+
+def test_a_part_with_a_file_twice_or_a_file_the_draw_does_not_hold_is_refused():
+    drawn, queue = _recorded()
+    with pytest.raises(ValueError, match="signed off twice"):
+        fold_part(drawn, [queue[0], queue[1], queue[0]])
+    with pytest.raises(ValueError, match="1 of the 2 signed-off files are not files of the draw"):
+        fold_part(drawn, [queue[0], "f" * 64])
+
+
+@pytest.mark.parametrize(("damage", "message"), [
+    (lambda d: d.assign(order_in_stratum=0), "one order from 0 with one size"),     # one place, many files
+    (lambda d: d[d["order_in_stratum"] != 0], "one order from 0 with one size"),    # no first file
+    (lambda d: d.assign(n_eligible=np.arange(len(d)) + 50), "one order from 0 with one size"),
+    (lambda d: d.assign(n_eligible=2), "one order from 0 with one size"),   # more recorded than it holds
+    (lambda d: pd.concat([d, d.iloc[:1]]), "holds a file twice"),
+    (lambda d: d.assign(gold_stratum=[None, *d["gold_stratum"][1:]]), "a file with no stratum"),
+    (lambda d: d.drop(columns="order_in_stratum"), "the draw has no column"),
+])
+def test_a_draw_that_does_not_hold_each_stratum_as_one_order_is_refused(damage, message):
+    drawn, queue = _recorded()
+    with pytest.raises(ValueError, match=message):
+        fold_part(damage(drawn), queue[5:10])       # the second round: files the damaged draws still hold
+
+
+def test_a_file_weighs_one_over_its_chance_in_the_draw_times_its_chance_in_the_part():
+    drawn, queue = _recorded()
+    drawn["pi"] = np.where(drawn["gold_stratum"] == "clean|benign", 0.5, 1.0)
+    imported, counted = fold_part(drawn, queue[:12])
+    imported = imported.sample(frac=1.0, random_state=1).reset_index(drop=True)
+    part, strata = fold_weights(drawn, imported.assign(label=MAL, n=np.arange(12)))
+    assert strata == counted
+    assert list(part.columns) == ["sha256", "gold_stratum", "side", "order_in_stratum", "n_eligible", "k",
+                                  "pi", "pi_gold", "w"]
+    assert part["sha256"].tolist() == imported["sha256"].tolist()       # in the order of the import
+    assert (part["side"] == part["gold_stratum"].str.split("|").str[1]).all()
+    by_file = part.set_index("sha256")
+    # Two rounds and two files of a third: a stratum is 2 or 3 files deep.
+    for name, rows in part.groupby("gold_stratum"):
+        k = len(rows)
+        assert k in (2, 3) and (rows["k"] == k).all() and sorted(rows["order_in_stratum"]) == list(range(k))
+        pi = 0.5 if name == "clean|benign" else 1.0
+        assert rows["w"].to_numpy() == pytest.approx(rows["n_eligible"].iloc[0] / (k * pi))
+    assert (by_file["w"] == 1.0 / (by_file["pi"] * by_file["pi_gold"])).all()
+
+
+@pytest.mark.parametrize(("damage", "message"), [
+    (lambda rows: rows.assign(k=rows["k"] + 1), r"the import's \['k'\]"),
+    (lambda rows: rows.assign(pi_gold=rows["pi_gold"] / 2), r"the import's \['pi_gold'\]"),
+    (lambda rows: rows.assign(n_eligible=rows["n_eligible"] + 1), r"the import's \['n_eligible'\]"),
+    (lambda rows: rows.assign(gold_stratum=rows["gold_stratum"].iloc[::-1].to_numpy()), "gold_stratum"),
+    (lambda rows: rows.iloc[:-1], r"the import's \['k', 'pi_gold'\]"),   # k counts a file that has no row
+    (lambda rows: rows.iloc[1:], "in 1 of the 5 strata"),                  # the files are no part
+    (lambda rows: rows.drop(columns=["k", "pi_gold"]), "not imported as a part of a slice drawn across"),
+    (lambda rows: rows.iloc[:0], "holds no file"),
+])
+def test_an_import_that_is_not_what_the_draw_gives_for_its_files_is_refused(damage, message):
+    drawn, queue = _recorded()
+    imported, _ = fold_part(drawn, queue[:12])
+    with pytest.raises(ValueError, match=message):
+        fold_weights(drawn, damage(imported))
+
+
+@pytest.mark.parametrize("pi", [0.0, -1.0, float("nan")])
+def test_a_file_with_no_chance_in_the_draw_has_no_weight(pi):
+    drawn, queue = _recorded()
+    imported, _ = fold_part(drawn, queue[:5])
+    drawn.loc[drawn["sha256"] == queue[2], "pi"] = pi
+    with pytest.raises(ValueError, match="no inclusion probability above 0"):
+        fold_weights(drawn, imported)
+
+
 def test_shares_are_weighted_and_sum_to_one():
     got = shares(np.array(["malicious", "benign", "benign", "unwanted"]), np.array([1.0, 1.0, 2.0, 4.0]))
     assert got == {"malicious": 0.125, "unwanted": 0.5, "undecidable": 0.0, "benign": 0.375}
@@ -818,6 +978,198 @@ def test_an_empty_cell_gets_the_exact_bound_and_no_interval_read_the_other_way()
         assert all(np.isnan(by_file[key]))
     untouched = f"share|accrued|{MAL}"
     assert by_file[untouched] == stuck[untouched] and 0 < point[untouched] < 1
+
+
+EIGHT = [f"{band}|{side}" for band in ("clean", "contested", "leaning_malicious", "consensus_malicious")
+         for side in ("benign", "positive")]
+
+
+def test_a_fold_slice_is_read_in_the_fold_each_band_and_the_two_middle_bands_together():
+    scopes = fold_scopes(EIGHT[::-1])
+    assert list(scopes) == ["fold", "clean", "contested", "leaning_malicious", "consensus_malicious",
+                            "contested+leaning_malicious"]
+    assert scopes["fold"] == tuple(sorted(EIGHT))
+    assert scopes["contested"] == ("contested|benign", "contested|positive")
+    assert scopes["contested+leaning_malicious"] == (
+        "contested|benign", "contested|positive", "leaning_malicious|benign", "leaning_malicious|positive")
+    assert sum(len(members) for band, members in scopes.items() if "+" not in band and band != "fold") == 8
+
+
+def test_the_scopes_follow_the_strata_that_are_there():
+    scopes = fold_scopes(["contested|positive", "clean|benign", "other|benign", "contested|positive"])
+    assert scopes == {"fold": ("clean|benign", "contested|positive", "other|benign"),
+                      "clean": ("clean|benign",), "contested": ("contested|positive",),
+                      "other": ("other|benign",)}               # a band of its own name comes last
+    assert list(scopes) == ["fold", "clean", "contested", "other"]      # and no scope of two bands
+    assert fold_scopes([]) == {"fold": ()}
+
+
+def _fold_gold() -> tuple[pd.DataFrame, dict[str, np.ndarray], dict[str, tuple[str, ...]]]:
+    """Seven adjudicated files of a part in four strata, each stratum at a weight of its own, with
+    their scores and the scopes: the fold and its two bands."""
+    gold = pd.DataFrame({
+        "gold_stratum": ["clean|benign"] * 2 + ["clean|positive"] + ["contested|benign"] * 2
+                        + ["contested|positive"] * 2,
+        "w": [10.0, 10.0, 3.0, 5.0, 5.0, 2.0, 2.0],
+        "gold": ["benign", "malicious", "unwanted", "benign", "undecidable", "malicious", "benign"],
+        "program": ["a", "a", "b", "c", "c", "d", "d"],
+    })
+    gold["side"] = gold["gold_stratum"].str.split("|").str[1]
+    gold["gold_by_content"] = gold["gold"].where(gold["gold"] != "undecidable", "malicious")
+    #                           ben  mal  unw  ben  und  mal  ben
+    scores = {"count": np.array([0.0, 1.0, 5.0, 3.0, 2.0, 4.0, 6.0]),
+              "incumbent": np.array([0.1, 0.2, 0.8, 0.6, 0.5, 0.3, 0.7]),
+              "c": np.array([0.2, 0.9, 0.6, 0.1, 0.5, 0.8, 0.4])}
+    return gold, scores, fold_scopes(gold["gold_stratum"])
+
+
+def test_the_shares_of_a_fold_slice_are_within_the_stratum_and_reweighted_over_each_scope():
+    gold, scores, scopes = _fold_gold()
+    assert list(scopes) == ["fold", "clean", "contested"]
+    got = measure_fold(gold, scores, np.arange(len(gold)), scopes)
+    # within a stratum every file has the same weight
+    assert got["share|clean|benign|malicious"] == got["share|clean|benign|benign"] == 0.5
+    assert got["share|clean|positive|unwanted"] == 1.0 and got["share|clean|positive|benign"] == 0.0
+    assert got["share|contested|benign|undecidable"] == 0.5
+    assert got["share|contested|positive|malicious"] == 0.5
+    # the fold: 37 files' worth of weight, of which a clean benign file stands for 10
+    assert got["makeup|fold|malicious"] == pytest.approx((10 + 2) / 37)
+    assert got["makeup|fold|unwanted"] == pytest.approx(3 / 37)
+    assert got["makeup|fold|undecidable"] == pytest.approx(5 / 37)
+    assert got["makeup|fold|benign"] == pytest.approx((10 + 5 + 2) / 37)
+    assert got["makeup|clean|malicious"] == pytest.approx(10 / 23)
+    assert got["makeup|clean|undecidable"] == 0.0
+    assert got["makeup|contested|benign"] == pytest.approx((5 + 2) / 14)
+    assert got["makeup|contested|unwanted"] == 0.0
+    for scope in scopes:
+        assert sum(v for k, v in got.items() if k.startswith(f"makeup|{scope}|")) == pytest.approx(1.0)
+
+
+def test_read_the_other_way_a_verdict_splits_over_the_sides_of_the_cheap_label():
+    gold, scores, scopes = _fold_gold()
+    got = measure_fold(gold, scores, np.arange(len(gold)), scopes)
+    # malicious: a clean benign file (weight 10) and a contested positive one (weight 2)
+    assert got["caught|fold|malicious|positive"] == pytest.approx(2 / 12)
+    assert got["caught|fold|malicious|benign"] == pytest.approx(10 / 12)
+    assert got["caught|fold|benign|positive"] == pytest.approx(2 / 17)
+    assert got["caught|clean|unwanted|positive"] == 1.0
+    assert got["caught|contested|benign|benign"] == pytest.approx(5 / 7)
+    assert np.isnan(got["caught|contested|unwanted|positive"])          # the scope holds no such file
+
+
+def test_the_scorers_of_a_fold_slice_are_ranked_within_each_scope_under_the_weights():
+    gold, scores, scopes = _fold_gold()
+    got = measure_fold(gold, scores, np.arange(len(gold)), scopes)
+    # The fold, unwanted with malicious: weights 10, 3 and 2 against 10, 5 and 2, 15 x 17 = 255 pairs.
+    # The count has 175 of them the right way round, the incumbent 171, and (c) every one.
+    assert got[f"auc|fold|{HEADLINE}|count"] == pytest.approx(175 / 255)
+    assert got[f"auc|fold|{HEADLINE}|incumbent"] == pytest.approx(171 / 255)
+    assert got[f"auc|fold|{HEADLINE}|c"] == pytest.approx(1.0)
+    assert got[f"gap_count|fold|{HEADLINE}|c"] == pytest.approx(80 / 255)
+    assert got[f"gap_incumbent|fold|{HEADLINE}|c"] == pytest.approx(84 / 255)
+    assert got[f"gap_count|fold|{HEADLINE}|incumbent"] == pytest.approx(-4 / 255)
+    assert f"gap_count|fold|{HEADLINE}|count" not in got
+    assert f"gap_incumbent|fold|{HEADLINE}|incumbent" not in got
+    # A band is ranked on its own files: one positive of weight 2 against negatives of 5 and 2.
+    assert got[f"auc|contested|{HEADLINE}|count"] == pytest.approx(10 / 14)
+    assert got[f"auc|contested|{HEADLINE}|incumbent"] == pytest.approx(0.0)
+    assert got[f"auc|clean|{HEADLINE}|count"] == pytest.approx(1.0)
+    # The side readings change the classes: unwanted left out, 12 x 17 = 204 pairs, 130 right.
+    assert got["auc|fold|unwanted_left_out|count"] == pytest.approx(130 / 204)
+    assert got["auc|clean|malicious_vs_unwanted|count"] == pytest.approx(0.0)
+    assert np.isnan(got["auc|contested|malicious_vs_unwanted|count"])   # no unwanted file there
+    # By content the undecidable file is malicious: a fourth positive, of weight 5, scored 2.
+    assert got["auc|fold|unwanted_with_malicious_by_content|count"] == pytest.approx(225 / 340)
+    assert {k.split("|")[2] for k in got if k.startswith("auc|fold|")} == set(READINGS)
+
+
+def test_a_scope_is_measured_on_the_rows_of_a_resample_that_fall_in_it():
+    gold, scores, scopes = _fold_gold()
+    rows = np.array([0, 0, 1, 3, 5, 5, 6])
+    got = measure_fold(gold, scores, rows, scopes)
+    assert got["share|clean|benign|benign"] == pytest.approx(2 / 3)
+    assert got["makeup|contested|malicious"] == pytest.approx((2 + 2) / (5 + 2 + 2 + 2))
+    assert got["makeup|fold|benign"] == pytest.approx((10 + 10 + 5 + 2) / 41)
+    assert np.isnan(got["share|clean|positive|unwanted"])       # the resample drew no file of the stratum
+    # The same resample, cut to the band beforehand, gives the band the same numbers.
+    in_band = rows[np.isin(gold["gold_stratum"].to_numpy()[rows], scopes["contested"])]
+    alone = measure_fold(gold, scores, in_band, {"contested": scopes["contested"]})
+    assert alone and all(got[k] == v or (np.isnan(got[k]) and np.isnan(v)) for k, v in alone.items())
+
+
+def test_the_class_sizes_of_a_fold_slice_count_files_programs_and_effective_files():
+    gold, _, scopes = _fold_gold()
+    sizes = fold_classes(gold, scopes)
+    assert set(sizes) == set(scopes) and set(sizes["fold"]) == set(READINGS)
+    fold = sizes["fold"][HEADLINE]
+    assert fold["positive"] == {"files": 3, "programs": 3, "effective_files": pytest.approx(15 ** 2 / 113)}
+    assert fold["negative"] == {"files": 3, "programs": 3, "effective_files": pytest.approx(17 ** 2 / 129)}
+    band = sizes["contested"][HEADLINE]
+    assert band["positive"] == {"files": 1, "programs": 1, "effective_files": pytest.approx(1.0)}
+    assert band["negative"] == {"files": 2, "programs": 2, "effective_files": pytest.approx(49 / 29)}
+    assert sizes["contested"]["malicious_vs_unwanted"]["negative"] == {
+        "files": 0, "programs": 0, "effective_files": 0.0}
+    assert sizes["fold"]["unwanted_with_malicious_by_content"]["positive"]["files"] == 4
+
+
+def test_a_share_of_0_or_1_in_a_fold_slice_gets_the_exact_bound_of_its_stratum_or_scope():
+    gold, scores, scopes = _fold_gold()
+    point = measure_fold(gold, scores, np.arange(len(gold)), scopes)
+    stuck = {k: (v, v) for k, v in point.items()}   # what a resample gives a cell it cannot fill
+    by_file = fold_exact_ends(point, stuck, gold, scopes, by="file")
+    by_program = fold_exact_ends(point, stuck, gold, scopes, by="program")
+    # clean|positive is one file in one program: a share of 1 there is bounded from below at 0.025
+    assert by_file["share|clean|positive|unwanted"] == pytest.approx((0.025, 1.0))
+    assert by_program["share|clean|positive|benign"] == pytest.approx((0.0, 0.975))
+    # contested: weights 5, 5, 2, 2 are 196 / 58 effective files, in two programs
+    assert by_file["makeup|contested|unwanted"] == pytest.approx((0.0, 1 - 0.025 ** (58 / 196)))
+    assert by_program["makeup|contested|unwanted"] == pytest.approx((0.0, 1 - 0.025 ** (1 / 2)))
+    # clean: weights 10, 10 and 3 are 529 / 209 effective files
+    assert by_file["makeup|clean|undecidable"] == pytest.approx((0.0, 1 - 0.025 ** (209 / 529)))
+    for ends in (by_file, by_program):
+        assert all(np.isnan(ends["caught|clean|unwanted|positive"]))        # read the other way: none
+        assert all(np.isnan(ends["caught|clean|unwanted|benign"]))
+    for key in ("makeup|fold|malicious", f"auc|fold|{HEADLINE}|c", f"auc|contested|{HEADLINE}|incumbent"):
+        assert by_file[key] == stuck[key]           # a share inside (0, 1), and an AUC of 1 or of 0
+
+
+def _part_of_two_bands() -> tuple[pd.DataFrame, dict[str, np.ndarray], dict[str, tuple[str, ...]]]:
+    """Twenty-four made-up files of a part in the four strata of two bands, six a stratum, in
+    programs of two files or so, with the scopes: the fold and the two bands."""
+    rng = np.random.default_rng(5)
+    gold = pd.DataFrame({"gold_stratum": np.repeat(EIGHT[:4], 6), "w": np.repeat([40.0, 3.0, 9.0, 6.0], 6)})
+    gold["side"] = gold["gold_stratum"].str.split("|").str[1]
+    gold["gold"] = rng.choice([MAL, UNW, "undecidable", BEN], 24, p=[0.35, 0.15, 0.1, 0.4])
+    gold["gold_by_content"] = gold["gold"]
+    gold["program"] = rng.integers(0, 12, 24)
+    scores = {s: rng.normal(size=24) for s in ("count", "incumbent", "c_refit")}
+    return gold, scores, fold_scopes(EIGHT[:4])
+
+
+def _same(a: Mapping, b: Mapping, keys) -> bool:
+    """Whether two readings hold the same numbers under `keys`, a missing number being the same."""
+    return all(np.array_equal(np.asarray(a[k], dtype=float), np.asarray(b[k], dtype=float), equal_nan=True)
+               for k in keys)
+
+
+def test_one_set_of_resamples_serves_every_scope_of_a_fold_slice():
+    gold, scores, scopes = _part_of_two_bands()
+    assert list(scopes) == ["fold", "clean", "contested"]
+    point, ci = fold_reading(gold, scores, scopes, n=6, rng=np.random.default_rng(9))
+    assert set(ci) == {"file", "program"} and set(ci["file"]) == set(point) == set(ci["program"])
+    assert _same(point, measure_fold(gold, scores, np.arange(24), scopes), point)
+    again, ci_again = fold_reading(gold, scores, scopes, n=6, rng=np.random.default_rng(9))
+    assert _same(point, again, point) and all(_same(ci[by], ci_again[by], point) for by in ci)
+    # Asked for one band alone, the reading draws the same resamples, so the band's numbers and
+    # their intervals do not move: no scope has resamples of its own.
+    band = {"contested": scopes["contested"]}
+    alone, ci_alone = fold_reading(gold, scores, band, n=6, rng=np.random.default_rng(9))
+    assert set(alone) < set(point) and any(k.startswith("auc|contested|") for k in alone)
+    assert _same(point, alone, alone) and all(_same(ci[by], ci_alone[by], alone) for by in ci)
+    other, ci_other = fold_reading(gold, scores, scopes, n=6, rng=np.random.default_rng(10))
+    assert _same(point, other, point) and not _same(ci["file"], ci_other["file"], point)
+    key = f"auc|fold|{HEADLINE}|c_refit"
+    assert ci["file"][key][0] < ci["file"][key][1] and ci["file"][key] != ci["program"][key]
 
 
 def _opened() -> tuple[pd.DataFrame, dict[str, np.ndarray]]:

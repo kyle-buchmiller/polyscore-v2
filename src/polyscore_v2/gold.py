@@ -4,7 +4,9 @@ One draw takes files of one band at T, at random, in two groups by the cheap lab
 can continue an earlier one: the earlier files that are still eligible stay, and each group is
 filled back up at random. The other draw goes across a fold of a run, every band: each stratum
 of band and label side is put in one random order, and the analysts read a queue that takes one
-file per stratum per round, so that any prefix of it is a stratified sample.
+file per stratum per round, so that any prefix of it is a stratified sample. A part of such a
+slice gets its weights when it is signed off, and it is read in scopes: the fold, each band,
+and the two bands between the clean and the consensus one together.
 see specs/04-pipeline.md § Stage contracts
 """
 
@@ -16,7 +18,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from polyscore_v2.labels import Grade, Label, is_positive
+from polyscore_v2.labels import BANDS_AT_T, Grade, Label, is_positive
 from polyscore_v2.metrics import auc
 from polyscore_v2.splits import joined
 
@@ -38,6 +40,14 @@ GROUPS = {
     "accrued": (Label.MALICIOUS, ("grew", "consensus")),
     "stayed": (Label.BENIGN, ("stayed_contested",)),
 }
+
+#: The sides of the cheap label in a draw across a fold: a stratum is named `<band_t>|<side>`.
+SIDES = ("positive", "benign")
+#: What the import of a fold slice's part adds to each row: the file's stratum, the files of it
+#: that are signed off, its size, and the inclusion probability k / n_eligible.
+FOLD_PART = ("gold_stratum", "k", "n_eligible", "pi_gold")
+#: The two bands a fold slice is also read in together, as one scope beside each of them.
+FOLD_PAIR = ("contested", "leaning_malicious")
 
 
 @dataclass(frozen=True)
@@ -209,6 +219,74 @@ def is_fold_draw(manifest: Mapping) -> bool:
     with its queue alone, because a top-up of it reads further down the recorded order.
     see specs/04-pipeline.md § Stage contracts"""
     return "fold" in manifest
+
+
+def _need(frame: pd.DataFrame, columns: Sequence[str], what: str) -> None:
+    """Raises ValueError when the frame lacks one of the columns."""
+    missing = [c for c in columns if c not in frame.columns]
+    if missing:
+        raise ValueError(f"{what} has no column {missing}")
+
+
+def fold_queue(drawn: pd.DataFrame) -> list[str]:
+    """The queue of a draw across a fold, as its `hashes.txt` lists it: the files whose `queue_n`
+    is above 0, in that order. Raises ValueError unless those numbers run from 1 without a gap or
+    a repeat.
+    see specs/04-pipeline.md § Stage contracts"""
+    _need(drawn, ("sha256", "queue_n"), "the draw")
+    queued = drawn.loc[drawn["queue_n"] > 0].sort_values("queue_n")
+    if queued["queue_n"].tolist() != list(range(1, len(queued) + 1)):
+        raise ValueError("the queue numbers of the draw do not run from 1 without a gap or a repeat")
+    return queued["sha256"].tolist()
+
+
+def fold_part(drawn: pd.DataFrame, files: Sequence[str]) -> tuple[pd.DataFrame, dict[str, dict[str, int]]]:
+    """The weights of a signed-off part of a slice drawn across a fold. They exist only once the
+    part is known.
+
+    `drawn` is the recorded draw and `files` the signed-off files. Within every stratum those
+    files must be exactly its first k by `order_in_stratum`, for a k that may differ between
+    strata and may be 0: the first k files of a stratum are a simple random sample of it, each
+    with the inclusion probability k / n_eligible. Returns one row per file in the order given,
+    with `sha256`, `gold_stratum`, `k`, `n_eligible` and `pi_gold`, and for every stratum of the
+    draw its `eligible` and `signed_off` counts.
+
+    Raises ValueError when a file is given twice or is not of the draw, when the draw does not
+    hold each stratum as one order from 0 with one size, and when the files of a stratum are not
+    its first k. That message counts the strata, and names neither a stratum nor a file.
+    see specs/04-pipeline.md § Stage contracts"""
+    _need(drawn, ("sha256", "gold_stratum", "order_in_stratum", "n_eligible"), "the draw")
+    files = [str(f) for f in files]
+    if len(set(files)) != len(files):
+        raise ValueError("a file is signed off twice")
+    if drawn["sha256"].duplicated().any() or drawn["gold_stratum"].isna().any():
+        raise ValueError("the draw holds a file twice, or a file with no stratum")
+    drawn = drawn.reset_index(drop=True)
+    signed = drawn["sha256"].isin(set(files)).to_numpy()
+    if int(signed.sum()) != len(files):
+        raise ValueError(f"{len(files) - int(signed.sum())} of the {len(files)} signed-off files are not "
+                         "files of the draw")
+    strata: dict[str, dict[str, int]] = {}
+    failing = 0
+    for name, rows in drawn.groupby("gold_stratum", sort=True):
+        order, sizes = rows["order_in_stratum"].to_numpy(), rows["n_eligible"].unique()
+        if len(sizes) != 1 or sorted(order) != list(range(len(rows))) or len(rows) > sizes[0]:
+            raise ValueError("the draw does not hold each stratum as one order from 0 with one size")
+        chosen = signed[rows.index]
+        k = int(chosen.sum())
+        # A file past place k is signed off only where an earlier file of the stratum is not.
+        failing += bool((order[chosen] >= k).any())
+        strata[str(name)] = {"eligible": int(sizes[0]), "signed_off": k}
+    if failing:
+        raise ValueError(f"in {failing} of the {len(strata)} strata the signed-off files are not the "
+                         "stratum's first k by order_in_stratum: a file was passed over there, and a "
+                         "later file of its stratum is signed off")
+    stratum = drawn.set_index("sha256")["gold_stratum"].astype(str).reindex(files)
+    out = pd.DataFrame({"sha256": files, "gold_stratum": stratum.to_numpy()})
+    out["k"] = [strata[s]["signed_off"] for s in out["gold_stratum"]]
+    out["n_eligible"] = [strata[s]["eligible"] for s in out["gold_stratum"]]
+    out["pi_gold"] = out["k"] / out["n_eligible"]
+    return out, strata
 
 
 def _kind(dtype: object) -> str:
@@ -537,3 +615,158 @@ def measure(gold: pd.DataFrame, scores: Mapping[str, np.ndarray], rows: np.ndarr
             if s not in (baseline, incumbent):
                 out[f"gap_incumbent|{reading}|{s}"] = value - got[incumbent]
     return out
+
+
+def fold_weights(drawn: pd.DataFrame, imported: pd.DataFrame
+                 ) -> tuple[pd.DataFrame, dict[str, dict[str, int]]]:
+    """The part of a slice drawn across a fold as its reading takes it, and the counts of every
+    stratum of the draw. One row per imported file in the order of the import: `sha256`,
+    `gold_stratum`, its `side` (the end of the stratum's name), `order_in_stratum`, `n_eligible`,
+    `k`, `pi` (the draw's), `pi_gold` (the import's) and the weight `w`, 1 / (pi x pi_gold).
+
+    Raises ValueError when no file was imported, or the rows not as a part of such a slice, when
+    the files are not each stratum's first k (`fold_part`), when what the import recorded of a
+    file is not what the draw gives for the imported files, k being the number of them in the
+    stratum, and when a file has no probability above 0 in the draw.
+    see specs/04-pipeline.md § Stage contracts"""
+    lacking = [c for c in ("sha256", *FOLD_PART) if c not in imported.columns]
+    if lacking:
+        raise ValueError(f"the verdicts carry no {lacking}: they were not imported as a part of a slice "
+                         "drawn across a fold")
+    _need(drawn, ("pi",), "the draw")
+    if imported.empty:
+        raise ValueError("the import holds no file")
+    again, strata = fold_part(drawn, imported["sha256"].tolist())
+    off = [c for c in FOLD_PART if not (again[c].to_numpy() == imported[c].to_numpy()).all()]
+    if off:
+        raise ValueError(f"the import's {off} are not what the draw gives for the imported files: k is the "
+                         "number of imported files of a stratum, and pi_gold is k / n_eligible")
+    rows = drawn.set_index("sha256").loc[again["sha256"], ["order_in_stratum", "pi"]]
+    pi = rows["pi"].to_numpy(dtype="float64")
+    if not (np.isfinite(pi) & (pi > 0)).all():
+        raise ValueError("a file of the part has no inclusion probability above 0 in the draw")
+    part = again.assign(side=again["gold_stratum"].str.rsplit("|", n=1).str[-1],
+                        order_in_stratum=rows["order_in_stratum"].to_numpy(), pi=pi,
+                        w=1.0 / (pi * again["pi_gold"].to_numpy()))
+    return part[["sha256", "gold_stratum", "side", "order_in_stratum", "n_eligible", "k", "pi", "pi_gold",
+                 "w"]], strata
+
+
+def fold_scopes(strata: Collection[str]) -> dict[str, tuple[str, ...]]:
+    """The scopes a slice drawn across a fold is read in, each a set of strata: `fold` holds every
+    stratum, each band its own, and `contested+leaning_malicious` those of the two bands together
+    when the strata hold both. The bands come in the order of BANDS_AT_T, any other after them.
+    see specs/04-pipeline.md § Stage contracts"""
+    names = sorted({str(s) for s in strata})
+    band = {name: name.rsplit("|", 1)[0] for name in names}
+    bands = sorted(set(band.values()),
+                   key=lambda b: (BANDS_AT_T.index(b) if b in BANDS_AT_T else len(BANDS_AT_T), b))
+    scopes = {"fold": tuple(names)} | {b: tuple(n for n in names if band[n] == b) for b in bands}
+    if set(FOLD_PAIR) <= set(bands):
+        scopes["+".join(FOLD_PAIR)] = tuple(n for n in names if band[n] in FOLD_PAIR)
+    return scopes
+
+
+def measure_fold(gold: pd.DataFrame, scores: Mapping[str, np.ndarray], rows: np.ndarray,
+                 scopes: Mapping[str, Collection[str]], *, baseline: str = "count",
+                 incumbent: str = "incumbent") -> dict[str, float]:
+    """Every reweighted number of a fold slice's reading on one set of row positions: all rows, or
+    a resample. A scope's numbers are computed on the rows given that fall in its strata.
+
+    `gold` carries `gold_stratum` and `side` (the draw's), `gold` and `gold_by_content` (the
+    verdicts) and `w`. Per stratum of a scope: `share|<stratum>|<verdict>`. Per scope:
+    `makeup|<scope>|<verdict>`; `caught|<scope>|<verdict>|<side>`, of the files of a verdict the
+    share on each side of the cheap label; and for every reading `auc|<scope>|<reading>|<scorer>`
+    with `gap_count|...` and `gap_incumbent|...` as `measure` gives them.
+    see specs/04-pipeline.md § Stage contracts"""
+    g = gold.iloc[rows]
+    w = g["w"].to_numpy()
+    stratum, verdict, side = g["gold_stratum"].to_numpy(), g["gold"].to_numpy(), g["side"].to_numpy()
+    picked = {s: np.asarray(score)[rows] for s, score in scores.items()}
+    y_of = {reading: classes(gold, reading)[rows] for reading in READINGS}
+    out: dict[str, float] = {}
+    for name in dict.fromkeys(s for members in scopes.values() for s in members):
+        m = stratum == name
+        for v, share in shares(verdict[m], w[m]).items():
+            out[f"share|{name}|{v}"] = share
+    for scope, members in scopes.items():
+        inside = np.isin(stratum, list(members))
+        for v, share in shares(verdict[inside], w[inside]).items():
+            out[f"makeup|{scope}|{v}"] = share
+        for v in VERDICTS:   # the same table read the other way
+            m = inside & (verdict == v)
+            for s, share in shares(side[m], w[m], SIDES).items():
+                out[f"caught|{scope}|{v}|{s}"] = share
+        for reading, y in y_of.items():
+            keep = inside & (y >= 0)
+            got = {s: auc(y[keep], score[keep], w[keep]) for s, score in picked.items()}
+            for s, value in got.items():
+                out[f"auc|{scope}|{reading}|{s}"] = value
+                if s != baseline:
+                    out[f"gap_count|{scope}|{reading}|{s}"] = value - got[baseline]
+                if s not in (baseline, incumbent):
+                    out[f"gap_incumbent|{scope}|{reading}|{s}"] = value - got[incumbent]
+    return out
+
+
+def fold_exact_ends(point: Mapping[str, float], ends: Mapping[str, tuple[float, float]], gold: pd.DataFrame,
+                    scopes: Mapping[str, Collection[str]], *, by: str) -> dict[str, tuple[float, float]]:
+    """`ends` with the intervals no resample can give, for a slice drawn across a fold. A share of
+    0 or 1 within a stratum or in a scope's make-up gets the exact bound at the size of that
+    stratum or scope, effective files or programs; the same table read the other way gets none.
+    see specs/04-pipeline.md § Stage contracts"""
+    def size(rows: pd.DataFrame) -> float:
+        return effective_n(rows["w"]) if by == "file" else float(rows["program"].nunique())
+
+    cells = {f"share|{name}|": gold[gold["gold_stratum"] == name]
+             for name in dict.fromkeys(s for members in scopes.values() for s in members)}
+    cells |= {f"makeup|{scope}|": gold[gold["gold_stratum"].isin(list(members))]
+              for scope, members in scopes.items()}
+    out = dict(ends)
+    for key, value in point.items():
+        if value not in (0.0, 1.0):
+            continue
+        rows = next((r for prefix, r in cells.items() if key.startswith(prefix)), None)
+        if rows is not None:
+            end = empty_cell(size(rows))
+            out[key] = (0.0, end) if value == 0.0 else (1.0 - end, 1.0)
+        elif key.startswith("caught|"):
+            out[key] = (float("nan"), float("nan"))
+    return out
+
+
+def fold_classes(gold: pd.DataFrame, scopes: Mapping[str, Collection[str]]) -> dict[str, dict[str, dict]]:
+    """For every scope and reading, the two classes the reading ranks there: the files and the
+    programs of each, and Kish's effective number of its files under the weights.
+    see specs/04-pipeline.md § Stage contracts"""
+    out: dict[str, dict[str, dict]] = {}
+    for scope, members in scopes.items():
+        inside = gold["gold_stratum"].isin(list(members)).to_numpy()
+        out[scope] = {}
+        for reading in READINGS:
+            y = classes(gold, reading)
+            out[scope][reading] = {
+                name: {"files": int(rows.sum()), "programs": int(gold.loc[rows, "program"].nunique()),
+                       "effective_files": effective_n(gold.loc[rows, "w"])}
+                for name, rows in (("positive", inside & (y == 1)), ("negative", inside & (y == 0)))}
+    return out
+
+
+def fold_reading(gold: pd.DataFrame, scores: Mapping[str, np.ndarray],
+                 scopes: Mapping[str, Collection[str]], *, n: int, rng: np.random.Generator
+                 ) -> tuple[dict[str, float], dict[str, dict[str, tuple[float, float]]]]:
+    """Every number of a fold slice's reading on the part (`measure_fold`), and its 95% intervals
+    two ways: files resampled within their stratum (`file`), and whole programs resampled
+    (`program`). One set of `n` resamples of the whole part serves every scope, so the resamples
+    do not depend on the scopes asked for. `gold` carries `program` beside what `measure_fold`
+    reads.
+    see specs/04-pipeline.md § Stage contracts"""
+    point = measure_fold(gold, scores, np.arange(len(gold)), scopes)
+    strata, clusters = gold["gold_stratum"].to_numpy(), gold["program"].to_numpy()
+    ci = {}
+    for by in ("file", "program"):
+        draws = [measure_fold(gold, scores, rows, scopes)
+                 for rows in resamples(strata, clusters, n, rng, by=by)]
+        ci[by] = fold_exact_ends(point, {k: interval([d[k] for d in draws]) for k in point}, gold, scopes,
+                                 by=by)
+    return point, ci
