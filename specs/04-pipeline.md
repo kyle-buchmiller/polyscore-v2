@@ -649,6 +649,10 @@ calibration set exactly and looks wonderful for the wrong reason) and the *combi
 [`06-signals.md`](./06-signals.md#Signals-and-the-combiner)). Both are versioned separately from the base model
 because they refit on a different cadence.
 
+Note: The combiner was dropped on 2026-12-21
+([`0031`](../decisions/0031-there-is-no-combiner.md)). Of the two artefacts, the design
+keeps the calibrator alone.
+
 Note: **Why this is not part of stage 09.** This stage *fits* — it changes the model. Stage 09
 *measures* under a look-once rule. A stage that does both cannot honour that rule: look
 at the reliability diagram, refit the calibrator, and the test set has been spent
@@ -657,6 +661,10 @@ without anyone noticing. Separating them is what makes the rule enforceable.
 Until grade-3 labels exist the combiner cannot be fitted; per decision 0005 its
 coefficients are expert-set **in log-odds** and the score carries
 `calibration: provisional`.
+
+Note: No combiner will be fitted, and decision 0005 is superseded
+([`0031`](../decisions/0031-there-is-no-combiner.md)). The stage still writes
+`combiner.json`, and no weight in it is applied to a score.
 
 The stage stops when 07's manifest, or 07d's, names another `split_id` than the split
 holds: a calibrator fitted on a validate fold the models trained on would look better than
@@ -675,6 +683,10 @@ row, then on the rows whose `family_in_train` is false, per band at T, the secon
 under the first. One opening gives both readings. `(b_random)` is read on the random
 split's own test file and gets no second reading. **Fits nothing.** The width of the
 confidence bands is the finding.
+
+Note: The combiner was dropped on 2026-12-21
+([`0031`](../decisions/0031-there-is-no-combiner.md)). The stage still loads `combiner.json`
+and passes each probability through it with no signals, so no weight is applied.
 
 **The refits are read beside the tuned models**
 ([`0025`](../decisions/0025-the-test-fold-is-read-on-the-refit.md)). A refit's second

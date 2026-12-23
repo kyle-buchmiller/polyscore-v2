@@ -33,6 +33,11 @@ signature signals ────────────────────�
 sandbox signals ───────────────────────────────┘    fitted)      to answer)       + components
 ```
 
+Note: The combiner was dropped on 2026-12-21
+([`0031`](./decisions/0031-there-is-no-combiner.md)). The score is the calibrated output
+of the model, and a signal that should move it enters as a model input or as a label
+rule.
+
 ### The invariant that keeps it a probability
 
 **Composition is fitted, never asserted.** Every signal contributes `logit += w`, where
@@ -57,6 +62,10 @@ approximation over a large ensemble. "Why is this 0.72?" has one exact answer, a
 exactness is the reason to keep the combiner small. Customers who want the headline
 number get it; customers who want to drill in get a real decomposition.
 
+Note: The combiner was dropped on 2026-12-21
+([`0031`](./decisions/0031-there-is-no-combiner.md)), and the exact decomposition
+described above went with it.
+
 ### Where this honestly stands
 
 No independently adjudicated labels exist yet, so the combiner's weights are currently
@@ -64,6 +73,9 @@ No independently adjudicated labels exist yet, so the combiner's weights are cur
 oversight ([`0005`](./decisions/0005-composite-polyscore-via-a-fitted-combiner.md)):
 weights are written in log-odds so the eventual refit is a parameter change rather than
 a rebuild, and any score produced this way must carry `calibration: provisional`.
+
+Note: The combiner was dropped before any weight was fitted, and decision 0005 is
+superseded ([`0031`](./decisions/0031-there-is-no-combiner.md)).
 
 The ranking number people ask for — "where does this sit in my queue?" — is a percentile
 of the finished PolyScore over a named cohort. It is **downstream of everything above**
@@ -105,6 +117,9 @@ Where it stands, as of 2026-10-07:
 4. [`specs/06-signals.md`](./specs/06-signals.md) — the signal vocabulary and the combiner contract.
 5. [`specs/09-extraction-runbook.md`](./specs/09-extraction-runbook.md) — how to actually pull the data, step by step, with what each step produces and what can go wrong.
 6. [`decisions/`](./decisions/) — why things are the way they are; [`0011`](./decisions/0011-provisional-pilot-rules.md) is the one currently open for review.
+
+Note: The combiner contract in `specs/06-signals.md` no longer describes the design. The
+combiner was dropped on 2026-12-21 ([`0031`](./decisions/0031-there-is-no-combiner.md)).
 
 Two write-ups sit beside the specs, as claude.ai pages: [**Build and Serve**](https://claude.ai/artifact/EHDK37N6ZgJ8EjpHaa5wKZ)
 diagrams the pipeline and the serving path, and [**Ten Thousand PE Files**](https://claude.ai/artifact/SgeSQo1qhinicyBzUWpFCp)

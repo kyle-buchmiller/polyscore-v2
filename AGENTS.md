@@ -34,7 +34,7 @@ If you own a platform repo and landed here because PolyScore asked you for somet
 | [`specs/03-labels.md`](./specs/03-labels.md) | Label taxonomy, grades, and how the pilot's labels are derived |
 | [`specs/04-pipeline.md`](./specs/04-pipeline.md) | The stages (01a/01b, 02–09), their contracts, what each writes, and the `make` targets |
 | [`specs/05-evaluation.md`](./specs/05-evaluation.md) | Metrics, baselines, the look-once rule, the standing controls |
-| [`specs/06-signals.md`](./specs/06-signals.md) | Signal vocabulary, presence semantics, coverage tiers, and the combiner contract |
+| [`specs/06-signals.md`](./specs/06-signals.md) | Signal vocabulary, presence semantics and coverage tiers. Its combiner contract is void: the score is the calibrated output of the model (decision [`0031`](./decisions/0031-there-is-no-combiner.md)) |
 | [`specs/07-requests.md`](./specs/07-requests.md) | Capabilities other teams own that PolyScore needs — outward-facing |
 | [`specs/08-future-work.md`](./specs/08-future-work.md) | Work unlocked *by* a successful retrain — the ranking number, per-type calibrators, scope expansion |
 | [`specs/09-extraction-runbook.md`](./specs/09-extraction-runbook.md) | **Operational**: how to run stage 01 against prod — access paths, step order, expected volumes |
@@ -72,11 +72,12 @@ that stage kept (`runs.kept_test_scores`, which logs the read), never from the f
 `pipeline/10_final_fit.py` takes the fold as training rows for the model that ships, and
 only after those scores are kept.
 
-**4 · Composition is fitted, never asserted.** `polyscore` is the output of a small
-combiner over the base score plus signals. Its coefficients are *fitted artefacts with a
-version*, changed by refitting on data and reviewed like any model promotion. Editing a
-coefficient in place to chase a complaint turns the score back into a hand-tuned
-aggregate — which is where it started. See `specs/06-signals.md`.
+**4 · The score is the calibrated output of the model.** Nothing re-weights it after
+inference. A signal that should move the score enters as a model input, where it is
+tested like every other input, or as a label rule. A weight or an offset set by hand to
+chase a complaint turns the score back into a hand-tuned aggregate, which is where it
+started. There is no combiner: see decision
+[`0031`](./decisions/0031-there-is-no-combiner.md).
 
 ## Layout
 

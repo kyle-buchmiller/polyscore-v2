@@ -62,6 +62,10 @@ this file is what blocks us now.
   from NULL (R4) to 0.0; how a pinned value is shown in `components` when it has no logit;
   and the reliability report that checks 0.0 and 0.1 against T+30 outcomes.
 
+Note: The combiner was dropped on 2026-12-21
+([`0031`](../decisions/0031-there-is-no-combiner.md)). The bands in the last item are later
+work, and that decision does not settle them.
+
 ## Blocking the composite
 
 The platform capabilities the composite depends on have moved to
@@ -76,6 +80,10 @@ What remains ours to decide:
   the owner.
 - **One combiner or one per coverage tier.** Deliberately left data-driven: fit one, report
   calibration per tier, split if the curves diverge. Somebody has to actually look.
+
+Note: The combiner was dropped on 2026-12-21
+([`0031`](../decisions/0031-there-is-no-combiner.md)), so there are no combiner coefficients
+to set and no combiner to split by tier.
 
 ## Verify against prod before stage 01 runs
 
@@ -410,6 +418,14 @@ only access.
   ([`14`](./14-bundle.md#The-manifest)). The bundle scores any row it is given. Open: what
   a file outside the frame gets, which is the scorer's rule and has to be recorded with
   the score.
+- **The combiner's code is still in the repo.** The combiner was dropped
+  ([`0031`](../decisions/0031-there-is-no-combiner.md)). Stage 08 still writes
+  `combiner.json`, and stage 09 still loads it and passes each probability through
+  `calibration.Combiner` with no signals, so no weight is applied. Open: one change that
+  removes the file, the class, its tests and both stages' use of them. The pass takes each
+  probability to log-odds and back and holds it a millionth away from 0 and from 1, so
+  removing it can move a last digit, and a later opening is compared with the earlier one
+  value for value.
 
 ## Deferred by decision
 

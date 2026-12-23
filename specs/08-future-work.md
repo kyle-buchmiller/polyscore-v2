@@ -230,6 +230,10 @@ coverage tier, re-run the combiner as evidence arrives. Two coverage regimes, tw
 calibrators, and an explicit product decision about what an early score is allowed to
 claim.
 
+Note: The combiner was dropped on 2026-12-21
+([`0031`](../decisions/0031-there-is-no-combiner.md)), so the route sketched above no longer
+exists.
+
 ## F10 · Scheduled retraining, registry, shadow evaluation
 
 - **Gate:** one successful hand-run retrain.

@@ -1,6 +1,6 @@
 # 0005 — Composite PolyScore via a fitted combiner
 
-- **Status:** Accepted
+- **Status:** Superseded by [0031](./0031-there-is-no-combiner.md) (2026-12-21)
 - **Date:** 2026-09-23
 - **Affects:** `specs/06-signals.md` (new), `specs/00-overview.md`, `specs/02-data.md`
 - **Amends:** [`0001`](./0001-contract-is-a-calibrated-probability.md)

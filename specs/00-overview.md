@@ -74,6 +74,10 @@ and it may only be fitted on independently adjudicated labels — see
 evidence sources, with the base probability and per-signal contributions exposed for
 drill-down. See [`06-signals.md`](./06-signals.md#Signals-and-the-combiner).
 
+Note: The combiner was dropped on 2026-12-21
+([`0031`](../decisions/0031-there-is-no-combiner.md)). The score is the calibrated output of
+the model, and the diagram above still draws the earlier shape.
+
 The coverage gate is what permanently kills the 0.33 problem: when there is not enough
 evidence, the system returns *no score and a reason* rather than a number.
 

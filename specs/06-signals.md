@@ -1,5 +1,10 @@
 # 06. Signals and the combiner
 
+Note: The combiner was dropped on 2026-12-21, and the combiner contract on this page no
+longer describes the design ([`0031`](../decisions/0031-there-is-no-combiner.md)). The score
+is the calibrated output of the model, and a signal that should move it enters as a model
+input or as a label rule.
+
 **Scope**
 
 What a signal is, how signals reach the score, and the contract the combiner honours.

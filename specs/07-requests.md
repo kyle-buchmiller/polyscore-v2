@@ -96,6 +96,10 @@ share a vendor with a scanning engine voting on the same artifact.
 cannot be fitted and its coefficients stay expert-set and provisional. The pilot can
 measure ranking and nothing else.
 
+Note: The combiner was dropped on 2026-12-21
+([`0031`](../decisions/0031-there-is-no-combiner.md)), so the sentence about fitting it no
+longer applies.
+
 **And the part that cannot be retrofitted:** an unrecorded sampling probability is gone
 permanently. Adjudicating 10,000 artifacts without recording how they were drawn produces
 10,000 labels that cannot support a calibration claim.
@@ -146,6 +150,10 @@ none, and it turns out the index could not have supplied good ones anyway.
 **Workaround.** Use the handful of fields that do survive — `cape_config.address`/`.url`,
 `extracted_c2_ips`, `suricata_alerts.*`, `dropped[]`. Enough for a first combiner, not
 enough for the capability the whitepaper describes.
+
+Note: The combiner was dropped on 2026-12-21
+([`0031`](../decisions/0031-there-is-no-combiner.md)), so no first combiner will be built
+from these fields.
 
 ### R6 · A fresh measurement of metadata-index coverage
 
