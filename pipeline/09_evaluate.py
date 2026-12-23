@@ -49,16 +49,27 @@ and the fold's own columns a metric is read against (KEPT) are written to
 reports/test_scores.parquet. The file holds the fold's labels: runs.kept_test_scores is the
 one way to read it, and logs each read.
 
+--gold r1 ... --from-kept: THE FOLD IS NOT OPENED (decisions/0032). For a slice named after
+the opening, the same reports/test_scores_<slice>.parquet is cut from the scores an opening
+kept: the slice's files among the kept rows, their family markers and the raw score of every
+model the kept scores name. No row of splits/test.parquet is read and nothing is appended to
+test_access.log; the one read of the kept scores is logged beside them. The stage stops before
+that read when the kept scores are of another split, when a slice has no draw, and when a
+score file of the slice is already there.
+
 A LATER OPENING MUST GIVE THE NUMBERS OF THE EARLIER ONE. The models are frozen and the stage
 fits nothing, so when a report of an earlier opening is there, the stage keeps it as
 evaluation.opening<k>.json (+ .txt), compares every value the two reports share, and prints
 whether they agree.
 
 Reads : data/runs/<run_id>/models/* + splits/test[_random].parquet; with --gold, the `sha256`
-        column of data/gold/<slice>/draw.parquet
+        column of data/gold/<slice>/draw.parquet; with --from-kept, that column, the manifest
+        of the split and reports/test_scores.parquet (through runs.kept_test_scores), and
+        nothing else
 Writes: data/runs/<run_id>/reports/evaluation.txt (+ .json), reliability.png, test_access.log;
         with --gold, test_scores_<slice>.parquet; with --keep-scores, test_scores.parquet; at a
-        later opening, evaluation.opening<k>.json (+ .txt)
+        later opening, evaluation.opening<k>.json (+ .txt); with --from-kept,
+        test_scores_<slice>.parquet and a line in test_scores_access.log, and nothing else
 
 Contract: specs/04-pipeline.md (09 · evaluate), specs/05-evaluation.md.
 """
@@ -78,7 +89,7 @@ import pyarrow.parquet as pq
 
 from polyscore_v2.calibration import Combiner
 from polyscore_v2.config import settings
-from polyscore_v2.gold import rows_of_slice
+from polyscore_v2.gold import rows_of_slice, slice_from_kept
 from polyscore_v2.io import write_snapshot
 from polyscore_v2.logging_setup import configure
 from polyscore_v2.metrics import (
@@ -95,7 +106,7 @@ from polyscore_v2.metrics import (
     reliability,
 )
 from polyscore_v2.modelling import design, raw_score
-from polyscore_v2.runs import KEPT_SCORES, fresh, load_run, read_manifest, same_split
+from polyscore_v2.runs import KEPT_SCORES, Run, fresh, kept_test_scores, load_run, read_manifest, same_split
 
 log = configure()
 
@@ -119,6 +130,60 @@ def log_access(run_dir, what: str) -> int:
     return sum(1 for _ in p.open())
 
 
+def cut_from_kept(run: Run, slice_ids: list[str]) -> None:
+    """--from-kept: the scores of each named gold slice's test rows, cut from the scores an opening
+    kept. The fold stays shut: no row of splits/test.parquet is read and no opening is logged.
+    see specs/04-pipeline.md § Stage contracts"""
+    unread = " The test set was not opened, and the kept scores were not read."
+    kept_path = run.dir / "reports" / KEPT_SCORES
+    if not kept_path.exists():
+        raise SystemExit(f"{kept_path} is not there: stage 09 writes it at an opening with "
+                         f"--keep-scores.{unread}")
+    split = read_manifest(run.dir / "splits" / "splits").get("split_id")
+    kept_split = read_manifest(kept_path).get("split_id")
+    if split is None or kept_split != split:   # scores of another split are scores of other test rows
+        raise SystemExit(f"{kept_path.name} was written from split {kept_split}, and splits/ holds split "
+                         f"{split}.{unread}")
+    slices = {}
+    for slice_id in slice_ids:
+        draw_path = settings.path("gold", slice_id) / "draw.parquet"
+        if not draw_path.exists():
+            raise SystemExit(f"no gold draw at {draw_path}.{unread}")
+        path = run.dir / "reports" / f"test_scores_{slice_id}.parquet"
+        if path.exists() or path.with_suffix(".manifest.json").exists():
+            raise SystemExit(f"{path} exists: a slice's scores are written once, and stage 07c may have "
+                             f"read them.{unread}")
+        slices[slice_id] = (set(pd.read_parquet(draw_path, columns=["sha256"])["sha256"]),
+                            read_manifest(draw_path).get("content_sha256"), path)
+
+    # One read serves every slice named, and its line in the log beside the kept scores names each.
+    reader = " ".join(["09_evaluate", *(f"--gold {s}" for s in slices), "--from-kept"])
+    kept, kept_manifest = kept_test_scores(run.dir, reader)
+    cuts = {}
+    for slice_id, (files, _, _) in slices.items():
+        try:
+            cuts[slice_id] = slice_from_kept(kept, kept_manifest, files)
+        except ValueError as e:
+            raise SystemExit(f"{kept_path.name} {e}. The test set was not opened.") from e
+    opening = kept_manifest.get("test_access")
+    print(f"evaluate --from-kept -- run {run.run_id}: the test set is not opened. The scores are the ones "
+          f"opening {opening} kept for the fold's {len(kept)} rows.")
+    for slice_id, (files, _, _) in slices.items():
+        print(f"  gold slice of {slice_id}: {len(cuts[slice_id])} of its {len(files)} files are test rows")
+    absent = sorted(s for s, cut in cuts.items() if not len(cut))
+    if absent:
+        raise SystemExit(f"no file of the gold slice of {absent} is a test row of this run: nothing was "
+                         "written. The test set was not opened.")
+    for slice_id, (_, draw_hash, path) in slices.items():
+        write_snapshot(cuts[slice_id], path, stage="09_evaluate", run_id=run.run_id, split_id=split,
+                       slice=slice_id, draw_content_sha256=draw_hash, models=list(kept_manifest["models"]),
+                       test_access=opening, from_kept=True)
+        print(f"  gold slice of {slice_id}: the scores of its {len(cuts[slice_id])} test rows -> "
+              f"reports/{path.name}, for stage 07c")
+        log.info("slice scores written from the kept scores",
+                 extra={"path": str(path), "rows": len(cuts[slice_id]), "reader": reader})
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--compare-runs", nargs="*", default=[], help="other run_ids whose model b is scored on this test fold")
@@ -131,8 +196,17 @@ def main() -> None:
     ap.add_argument("--keep-scores", action="store_true",
                     help="write every test row's score from this opening, beside the fold's labels, to "
                          f"reports/{KEPT_SCORES}: later metrics are read from it and not from the fold")
+    ap.add_argument("--from-kept", action="store_true",
+                    help="with --gold: write each named slice's scores for stage 07c from the scores an "
+                         f"opening kept (reports/{KEPT_SCORES}), and stop: the test set is not opened")
     a = ap.parse_args()
+    if a.from_kept and (not a.gold or a.keep_scores or a.check or a.compare_runs):
+        ap.error("--from-kept cuts the slices --gold names from the kept scores and opens nothing: it "
+                 "needs --gold, and is not used with --keep-scores, --check or --compare-runs")
     run = load_run()
+    if a.from_kept:   # the fold stays shut on this path: nothing below this line runs
+        cut_from_kept(run, a.gold)
+        return
     closed = " The test set was not opened."
     test_path = run.dir / "splits" / "test.parquet"
     models_dir = run.dir / "models"

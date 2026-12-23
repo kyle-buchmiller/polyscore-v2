@@ -258,7 +258,23 @@ only access.
   of fold, as two numbers that are not pooled, or draw later slices from one side of the
   cut. Since the second opening the slice's test rows can be read from the kept scores
   ([`0027`](../decisions/0027-every-test-row-leaves-the-opening-with-its-score.md)) with no
-  further opening; the rows before the cut are still unread.
+  further opening; the rows before the cut are still unread. **Answered in part
+  2026-12-23** ([`0032`](../decisions/0032-a-gold-slice-can-be-signed-off-in-part.md)): of
+  the `pool-a` slice, the 52 files that are test rows of `pool-e` were signed off as a
+  part, and stage 07c can read that part from the scores stage 09 kept. The other 148 files
+  are not signed off, and how the rows before the cut are read is still open.
+- **The content rule and the first slice.** From 2026-12-23 a file that holds intact
+  malicious code is `malicious` whether or not it starts
+  ([`0032`](../decisions/0032-a-gold-slice-can-be-signed-off-in-part.md)). The slice of
+  `forced-c` was signed off on 2026-12-01 under the convention before it, its 34 files that
+  cannot start recorded `undecidable`, and it was not revised. Open: whether the rule is
+  applied to that slice. It would be a dated revision of its verdicts and one more logged
+  look at it, and until it is settled the two slices do not carry the same label rule.
+- **Two slices in one reading.** Each slice, and each part of one, is read by itself, with
+  its own draw, its own weights and its own log. How two slices are pooled into one reading
+  is not defined: the draws come from different runs, each with its own pools and its own
+  chances of being drawn. Open: a pooled reading and what it would speak for, or a rule
+  that slices are set side by side and never pooled.
 - **The family key of the second reading.** Stage 09 reads the test fold a second time on
   the rows whose family is not in train
   ([0019](../decisions/0019-the-split-is-by-date-alone.md)), and the family is the modal

@@ -27,6 +27,7 @@ from polyscore_v2.gold import (
     rows_of_slice,
     scores_for_slice,
     shares,
+    slice_from_kept,
     verdict_rows,
     with_family,
 )
@@ -248,6 +249,146 @@ def test_a_content_label_for_the_wrong_file_is_refused(content):
         verdict_rows(table, sheet, pd.DataFrame(content))
 
 
+def _part(lines: list[int]) -> tuple[pd.DataFrame, list[str]]:
+    """The table of a slice signed off in part: the rows of those sheet lines, and the whole sheet."""
+    table, sheet = _table()
+    return table[table["n"].astype(int).isin(lines)], sheet
+
+
+def test_a_slice_signed_off_in_part_becomes_the_rows_of_its_lines_in_sheet_order():
+    table, sheet = _part([2, 5, 6])
+    rows = verdict_rows(table.iloc[::-1], sheet, lines={6, 2, 5})
+    assert rows["n"].tolist() == [2, 5, 6]                      # the sheet's line, not the row's place
+    assert rows["sha256"].tolist() == [sheet[1], sheet[4], sheet[5]]
+    assert rows["label"].tolist() == ["malicious", "benign", "undecidable"]
+    assert rows["cluster"].tolist() == ["A", "B", "single:6"]
+    assert set(rows["grade"]) == {int(Grade.ADJUDICATED)}
+
+
+def test_a_part_that_names_every_line_is_the_whole_sheet():
+    table, sheet = _table()
+    pd.testing.assert_frame_equal(verdict_rows(table, sheet, lines=range(1, 7)), verdict_rows(table, sheet))
+
+
+@pytest.mark.parametrize(("lines", "message"), [
+    ([], "names no line"),
+    ([0, 2, 5], "outside the sheet's 6"),
+    ([2, 5, 7], "outside the sheet's 6"),
+    ([2, 2, 5], "names a line of the sheet twice"),
+])
+def test_a_part_with_no_line_or_a_line_twice_or_a_line_off_the_sheet_is_refused(lines, message):
+    table, sheet = _part([2, 5])
+    with pytest.raises(ValueError, match=message):
+        verdict_rows(table, sheet, lines=lines)
+
+
+@pytest.mark.parametrize(("held", "message"), [
+    ([1, 2, 3, 4, 5, 6], "holds 6 files and the part 3 of the sheet's 6 lines"),   # the whole table
+    ([2, 5], "holds 2 files and the part 3 of the sheet's 6 lines"),               # a file is missing
+    ([2, 4, 5], "they are not the same files"),                                    # a file of another line
+])
+def test_a_table_that_is_not_exactly_the_lines_of_the_part_is_refused(held, message):
+    table, sheet = _part(held)
+    with pytest.raises(ValueError, match=message):
+        verdict_rows(table, sheet, lines=[2, 5, 6])
+
+
+@pytest.mark.parametrize("numbers", [
+    ["1", "2", "3"],        # numbered by its own rows, not by the sheet
+    ["5", "2", "6"],        # two files swap lines
+])
+def test_a_file_of_a_part_off_the_line_the_sheet_gave_it_is_refused(numbers):
+    table, sheet = _part([2, 5, 6])
+    with pytest.raises(ValueError, match="not on the line number the sheet gave it"):
+        verdict_rows(table.assign(n=numbers), sheet, lines=[2, 5, 6])
+
+
+def test_a_content_label_reaches_a_file_of_the_part_and_no_line_outside_it():
+    table, sheet = _part([2, 5, 6])
+    rows = verdict_rows(table, sheet, pd.DataFrame({"n": ["6"], "label": ["benign"]}), lines=[2, 5, 6])
+    assert rows["label"].tolist() == ["malicious", "benign", "undecidable"]
+    assert rows["label_by_content"].tolist() == ["malicious", "benign", "benign"]
+    with pytest.raises(ValueError):
+        verdict_rows(table, sheet, pd.DataFrame({"n": ["4"], "label": ["malicious"]}), lines=[2, 5, 6])
+
+
+def test_without_the_two_optional_columns_every_label_rests_on_the_analyst():
+    table, sheet = _table()
+    rows = verdict_rows(table, sheet)
+    assert set(rows["basis"]) == {"analyst"}
+    assert rows["analyst_label"].tolist() == rows["label"].tolist()
+
+
+def _signed() -> tuple[pd.DataFrame, list[str]]:
+    """A table that says what each label rests on: line 2 is a copy no analyst read, line 4 cannot
+    start and takes the label of its content, and a third reader settled line 5."""
+    table, sheet = _table()
+    table = table.assign(
+        verdict=["malicious", "malicious", "unwanted", "malicious", "benign", "undecidable"],
+        analyst_verdict=["malicious", "", "unwanted", "undecidable", "unwanted", "undecidable"],
+        basis=["analyst", "copy", "analyst", "content", "tiebreak", "analyst"])
+    return table, sheet
+
+
+def test_the_basis_and_the_analysts_verdict_are_kept_beside_the_label_of_record():
+    table, sheet = _signed()
+    rows = verdict_rows(table, sheet)
+    assert rows["label"].tolist() == table["verdict"].tolist()
+    assert rows["basis"].tolist() == ["analyst", "copy", "analyst", "content", "tiebreak", "analyst"]
+    assert rows["analyst_label"].isna().tolist() == [False, True, False, False, False, False]
+    read = rows["analyst_label"].dropna().tolist()
+    assert read == ["malicious", "unwanted", "undecidable", "unwanted", "undecidable"]
+    assert (rows["label_by_content"] == rows["label"]).all()    # the content table alone moves that column
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"basis": "review"}, "basis outside"),
+    ({"analyst_verdict": "malware"}, "analyst_verdict outside"),
+    ({"analyst_verdict": "benign"}, "rests on the analyst, and the analyst's verdict is another"),
+    ({"basis": "content"}, "rests on the content"),             # the analyst did decide
+    ({"basis": "content", "analyst_verdict": "undecidable", "verdict": "undecidable"},
+     "rests on the content"),                                   # and the content decides nothing
+    ({"analyst_verdict": ""}, "empty on a basis other than copy"),
+    ({"basis": "content", "analyst_verdict": ""}, "empty on a basis other than copy"),
+    ({"basis": "tiebreak", "analyst_verdict": ""}, "empty on a basis other than copy"),
+])
+def test_a_basis_that_its_row_does_not_bear_out_is_refused(change, message):
+    table, sheet = _signed()        # line 1: malicious, as the analyst concluded
+    for column, value in change.items():
+        table.loc[table.index[0], column] = value
+    with pytest.raises(ValueError, match=message):
+        verdict_rows(table, sheet)
+
+
+def test_a_third_reader_may_side_with_the_analyst_or_against():
+    table, sheet = _signed()
+    columns = ["basis", "label", "analyst_label"]
+    against = verdict_rows(table, sheet).iloc[4]                # line 5: the analyst concluded unwanted
+    assert against[columns].tolist() == ["tiebreak", "benign", "unwanted"]
+    table.loc[table.index[4], "analyst_verdict"] = "benign"
+    beside = verdict_rows(table, sheet).iloc[4]
+    assert beside[columns].tolist() == ["tiebreak", "benign", "benign"]
+
+
+def test_with_a_basis_and_no_analysts_column_the_analysts_verdict_is_the_verdict():
+    table, sheet = _signed()
+    table = table.drop(columns="analyst_verdict")
+    with pytest.raises(ValueError, match="rests on the content"):   # line 4 needs an analyst left undecided
+        verdict_rows(table, sheet)
+    table.loc[table.index[3], "basis"] = "tiebreak"
+    rows = verdict_rows(table, sheet)
+    assert rows["analyst_label"].tolist() == rows["label"].tolist()
+    assert rows["basis"].tolist() == ["analyst", "copy", "analyst", "tiebreak", "tiebreak", "analyst"]
+
+
+def test_an_analysts_verdict_with_no_basis_column_must_be_the_verdict():
+    table, sheet = _table()
+    rows = verdict_rows(table.assign(analyst_verdict=table["verdict"]), sheet)
+    assert set(rows["basis"]) == {"analyst"}
+    with pytest.raises(ValueError, match="rests on the analyst"):
+        verdict_rows(table.assign(analyst_verdict=["benign", *table["verdict"][1:]]), sheet)
+
+
 def test_shares_are_weighted_and_sum_to_one():
     got = shares(np.array(["malicious", "benign", "benign", "unwanted"]), np.array([1.0, 1.0, 2.0, 4.0]))
     assert got == {"malicious": 0.125, "unwanted": 0.5, "undecidable": 0.0, "benign": 0.375}
@@ -454,3 +595,58 @@ def test_a_file_scored_twice_is_refused():
     manifest = {"split_id": "s1", "draw_content_sha256": "h1", "models": ["c", "c_refit"]}
     with pytest.raises(ValueError, match="holds a file twice"):
         scores_for_slice(twice, manifest, split_id="s1", draw_hash="h1", files=["b", "d"])
+
+
+def _kept() -> tuple[pd.DataFrame, dict]:
+    """What an opening keeps of the fold: its own columns, the label among them, both family
+    markers, the raw score of each model and the probability of the one with a calibrator."""
+    test, scores = _opened()
+    kept = test.assign(label=["malicious", "benign", "malicious", "benign"],
+                       family_in_refit=[True, True, False, False], **scores, p_c_refit=[0.6, 0.7, 0.8, 0.9])
+    return kept, {"split_id": "s1", "models": ["c", "c_refit"], "test_access": 2}
+
+
+def test_a_slice_cut_from_the_kept_scores_is_the_one_an_opening_writes():
+    test, scores = _opened()
+    kept, manifest = _kept()
+    got = slice_from_kept(kept, manifest, {"d", "b", "not a test row"})
+    # no label and no probability leaves the kept scores
+    assert list(got.columns) == ["sha256", "family_in_train", "family_in_refit", "c", "c_refit"]
+    at_opening = rows_of_slice(test.assign(family_in_refit=kept["family_in_refit"]), scores, {"d", "b"},
+                               keep=["family_in_train", "family_in_refit"])
+    pd.testing.assert_frame_equal(got, at_opening)
+
+
+def test_a_slice_cut_from_the_kept_scores_carries_the_markers_and_models_they_hold():
+    kept, manifest = _kept()
+    got = slice_from_kept(kept.drop(columns="family_in_refit"), manifest | {"models": ["c"]}, {"a"})
+    assert list(got.columns) == ["sha256", "family_in_train", "c"]
+    assert got["sha256"].tolist() == ["a"] and got["c"].tolist() == [0.1]
+
+
+def test_a_slice_with_no_test_row_is_cut_to_no_row():
+    kept, manifest = _kept()
+    got = slice_from_kept(kept, manifest, {"x", "y"})
+    assert len(got) == 0
+    assert list(got.columns) == ["sha256", "family_in_train", "family_in_refit", "c", "c_refit"]
+
+
+@pytest.mark.parametrize(("models", "message"), [
+    ([], "names no model"),
+    (None, "names no model"),
+    (["c", "b_refit"], "has no column for the models"),
+])
+def test_kept_scores_that_name_no_model_or_lack_a_models_column_are_refused(models, message):
+    kept, manifest = _kept()
+    with pytest.raises(ValueError, match=message):
+        slice_from_kept(kept, manifest | {"models": models}, {"b", "d"})
+
+
+def test_a_part_is_read_from_the_scores_cut_for_its_whole_slice():
+    kept, manifest = _kept()
+    scored = slice_from_kept(kept, manifest, {"a", "b", "d"})          # the slice's test rows
+    written = manifest | {"draw_content_sha256": "h1"}
+    got = scores_for_slice(scored, written, split_id="s1", draw_hash="h1", files=["d", "a"])
+    assert got["sha256"].tolist() == ["d", "a"] and got["c_refit"].tolist() == [4.0, 1.0]
+    with pytest.raises(ValueError, match="1 of the slice's 2 files have no score"):
+        scores_for_slice(scored, written, split_id="s1", draw_hash="h1", files=["d", "c"])

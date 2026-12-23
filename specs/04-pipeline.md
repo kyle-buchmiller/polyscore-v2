@@ -44,7 +44,7 @@ types and will not silently turn a hash into a number.
 | `03a_sandbox_findings.py` | run cohort, the pool's day files | `data/runs/<run_id>/sandbox_findings.parquet` (+ manifest) | pandas, the `zstd` CLI |
 | `03_label.py` | run cohort + the base's assertions (+ 03a's sandbox findings) | `data/runs/<run_id>/labels.parquet`, `labels.report.txt` | pandas |
 | `03b_gold_draw.py` | run cohort + labels; with `--continues`, the earlier run's and its gold draw | `data/gold/<run_id>/draw.parquet` (+ manifest), `review.csv`, `hashes.txt`; with `--continues`, `new_hashes.txt` | pandas |
-| `03c_gold_import.py` | the adjudicator's verdict table + the gold draw's sheet | `data/gold/<run_id>/verdicts.parquet` (+ manifest) | pandas |
+| `03c_gold_import.py` | the adjudicator's verdict table + the gold draw's sheet (+ for a slice signed off in part, the list of its sheet lines) | `data/gold/<run_id>/verdicts.parquet` (+ manifest) | pandas |
 | `03d_static_block.py` | run cohort, the pool's day files, the local signature read's records, optionally the resources pull's day files | `data/runs/<run_id>/static_block.parquet` (manifest carries the column vocabulary) | pandas, numpy, the `zstd` CLI |
 | `04_features.py` | run cohort + assertions (+ 03d's static block) | `data/runs/<run_id>/features.parquet` (manifest carries the column groups) | pandas, numpy |
 | `05_split.py` | features + labels | `data/runs/<run_id>/splits/{train,validate,test}.parquet` (+ `*_random.parquet`), `splits.manifest.json` | pandas |
@@ -54,7 +54,7 @@ types and will not silently turn a hash into a number.
 | `07c_gold.py` | the gold draw + its verdicts, features + labels, 07's parameters (+ a program table, 00b's `bytes.jsonl` or 00d's `frame.parquet`; for a slice inside the test fold, the scores 09 wrote for it) | `data/runs/<run_id>/reports/gold.txt` (+ `.json`), `gold_scores.parquet`; `gold_access.log` of the run the slice was drawn from | scikit-learn, lightgbm |
 | `07d_refit.py` | train + validate, 07's models and parameters | `data/runs/<run_id>/models/{b,c}_refit.joblib`, `refit_oof.parquet`, `refit.manifest.json`, `reports/refit.txt` | scikit-learn, lightgbm |
 | `08_calibrate.py` | validate + models (+ 07d's out-of-fold scores) | `data/runs/<run_id>/models/calibrator_<key>.joblib`, `combiner.json`, `calibration.manifest.json` | scikit-learn |
-| `09_evaluate.py` | models + calibrators + combiner + **test** (+ the `sha256` column of a gold draw) | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log`, `test_scores_<slice>.parquet` for a gold slice inside the fold, `test_scores.parquet` with `--keep-scores`, `evaluation.opening<k>.json` (+ `.txt`) at a later opening | scikit-learn, matplotlib |
+| `09_evaluate.py` | models + calibrators + combiner + **test** (+ the `sha256` column of a gold draw); with `--from-kept`, the scores it kept and that column, and neither the models nor the fold | `data/runs/<run_id>/reports/evaluation.txt` (+ `.json`), `reliability.png`, `test_access.log`, `test_scores_<slice>.parquet` for a gold slice inside the fold, `test_scores.parquet` with `--keep-scores`, `evaluation.opening<k>.json` (+ `.txt`) at a later opening; with `--from-kept`, `test_scores_<slice>.parquet` and a line in `test_scores_access.log`, and nothing else | scikit-learn, matplotlib |
 | `10_final_fit.py` | train + validate + **test** as training rows, 07's model (c) and its parameters, the scores 09 kept | `data/runs/<run_id>/final/{c_final.joblib, calibrator_c_final.joblib, final_oof.parquet, final.manifest.json}`, `reports/final.txt` | lightgbm, scikit-learn |
 | `11_bundle.py` | the final model and its calibrator (or a model under `models/`), the static block's manifest, features, the pool's day files and the signature read's records | `data/bundles/<bundle_version>/{manifest.json, model.txt, columns.json, vocabulary.json, calibrators.json, golden/}`, `data/runs/<run_id>/reports/bundle_<bundle_version>.txt` | lightgbm, pandas, the `zstd` CLI |
 
@@ -318,6 +318,31 @@ adjudicator's group and, in the manifest, the hash of the table it read and who 
 off (`--signed-off`). A group names a program: `A (first form)` and `A (second form)` are
 program `A`, and a row whose group begins with `single` stands alone. The table stays under `data/`, as
 every list of sample hashes does. The checks are `src/polyscore_v2/gold.py`.
+
+**A slice can be signed off in part**
+([`0032`](../decisions/0032-a-gold-slice-can-be-signed-off-in-part.md)). `--lines` names a
+text file of sheet line numbers, separated by white space: the lines of `hashes.txt` whose
+files are signed off. The table must then hold exactly the files on those lines, once each,
+each on the line number the sheet gave it. The stage refuses a list that names no line,
+names a line twice or names a line the sheet does not have, and a table that is not exactly
+those lines. `verdicts.parquet` holds those rows alone, with `n` the sheet's line, and the
+manifest records the part as `part`: how many lines of how many, the path of the list and
+its hash. For a whole sheet `part` is null. A file outside the part has no row, so the
+gold reading of stage 07c cannot read it.
+
+**The table can say what each label rests on.** Two more columns are optional. `basis` is
+one of `analyst`, `content`, `copy` and `tiebreak`: the analyst's own verdict, the label of
+the file's content where the analyst recorded `undecidable`, the verdict of an analysed
+twin, or a third reader's verdict
+([`03-labels.md`](./03-labels.md#How-the-gold-slice-is-adjudicated)). `analyst_verdict` is
+what the analyst's report concluded, and is empty for a copy no analyst read. Without the
+columns every label rests on the analyst and the analyst's verdict is the verdict. The stage
+refuses a value outside those sets, a row on `analyst` whose two verdicts differ, a row on
+`content` unless the analyst's verdict is `undecidable` and the label is not, and an empty
+analyst's verdict on any basis but `copy`. The rows carry the two as `basis` and
+`analyst_label`, and the manifest counts the rows on each basis (`by_basis`). No reading
+uses either column. They record how a label of record came about, since a rule of the
+sign-off changes the label and never the analyst's report.
 
 **03d · static block.** Build one row per cohort file of signature and static-metadata
 columns for stage 04 ([`0021`](../decisions/0021-signature-and-static-metadata-are-model-inputs.md)). It reads the pool's day files, which carry the analyzers'
@@ -605,7 +630,9 @@ never over it.
 ([`0026`](../decisions/0026-a-gold-slice-inside-the-test-fold.md)). When every gold file is a test row of the run at hand, nothing is refit.
 A scorer's number is taken on the score the model gave the file when stage 09 opened the
 fold with `--gold <slice>`: (b) and (c) as 07 fitted them and as 07d refitted them, beside
-the count and the incumbent. The stage stops, and logs no look, until those scores exist,
+the count and the incumbent. For a slice named after the opening, stage 09 writes the same
+scores from the ones that opening kept (`--from-kept`), and the report says so. The stage
+stops, and logs no look, until those scores exist,
 and when they were written from another split or another draw or lack a file of the slice.
 No repeat stands behind a number here, so the line over the repeats is not printed, and the
 intervals are the two bootstraps as before. A model may have trained on an earlier file of
@@ -613,6 +640,19 @@ a gold file's program, as it would in use, and the report counts the files whose
 train fold and the refit rows hold. `--hold-family` has no folds to act on and is refused.
 The three files are written as `gold_<slice>_test`. A slice with files on both sides of the
 test cut stops the stage, since no one reading holds both.
+
+**A slice signed off in part is read on the files that were imported**
+([`0032`](../decisions/0032-a-gold-slice-can-be-signed-off-in-part.md)). When the manifest
+of the verdicts carries a `part`, the stage keeps the drawn rows whose files stage 03c
+imported and reads those. Every number is computed as it is defined above, on fewer files,
+with the `pi_overall` the draw recorded. Within a group of the draw each file kept its
+chance of being drawn, so the weights stand, and the numbers speak for the files of the
+part ([`05-evaluation.md`](./05-evaluation.md#Evaluation) § Reading the gold slice). The
+header of the report, its JSON (`part`) and the line in the access log say how many of the
+slice's files were read. A part whose files are all test rows of the run at hand is read
+from the test read's scores, exactly as a whole slice inside the fold is, and a part with
+files on both sides of the test cut stops the stage. Without a `part` in the manifest the
+stage stops unless every drawn file has a verdict.
 
 **07d · refit.** Fit (b) and (c) again, at the parameters 07 tuned, on the refit rows 05
 marked, and save each beside the tuned model, as `(b_refit)` and `(c_refit)`
@@ -729,6 +769,22 @@ stage exits before the opening when the fold lacks one of them. The file holds t
 labels, so it is read through `runs.kept_test_scores` and no other way. That function checks
 the file against its manifest and appends the reader to `reports/test_scores_access.log`.
 
+**A slice named after the opening is cut from the kept scores**
+([`0032`](../decisions/0032-a-gold-slice-can-be-signed-off-in-part.md)). `--from-kept`,
+given with `--gold <run>`, writes `reports/test_scores_<slice>.parquet` for each named
+slice and does not open the fold: it reads no row of `splits/test.parquet` and appends
+nothing to `test_access.log`. The scores come from `reports/test_scores.parquet`, read once
+through `runs.kept_test_scores`, so the read is logged beside the kept scores with the
+slices it was made for. Before that read the stage checks that the kept scores were written
+from this split, that each slice has a draw, and that no score file of a slice is there
+already. The flag is refused without `--gold`, and together with `--keep-scores`, `--check`
+or `--compare-runs`. The file has the shape an opening gives it: one row per file of the
+slice among the test rows, with the family markers the kept rows carry and the raw score of
+every model the kept scores name. No label, no verdict and no probability is in it. Its
+manifest names the opening that kept the scores (`test_access`) and says where they came
+from (`from_kept`). The stage prints how many of each slice's files are test rows. When a
+slice has none it stops and writes nothing, and that read of the kept scores stays logged.
+
 **A later opening must give the numbers of the earlier one.** The models are frozen and the
 stage fits nothing. When `reports/evaluation.json` is there from an earlier opening of the
 same split, the stage keeps it as `evaluation.opening<k>.json` (and `.txt`), compares every
@@ -799,6 +855,8 @@ after the model, calibrator and combiner are all frozen — see
 [`05-evaluation.md`](./05-evaluation.md#Evaluation). `make evaluate-check` is the same stage
 with `--check`: it opens nothing, and is run before that. `EVALUATE_FLAGS=--gold <run>` names a
 gold slice inside the test fold for both, and `--keep-scores` keeps every test row's score.
+With `EVALUATE_FLAGS="--gold <run> --from-kept"`, `make evaluate` opens nothing either: it
+cuts that slice's scores from the kept ones, and `make evaluate-check` refuses the flag.
 `make final` is run by hand after an opening that kept the scores, and is not part of
 `make all`. `make bundle` is by hand too: `BUNDLE_FLAGS` names the pool's day files and the
 signature read's records, and `make fixture-bundle FIXTURE=<folder>` writes the fixture.

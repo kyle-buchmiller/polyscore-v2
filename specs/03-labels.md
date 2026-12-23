@@ -278,3 +278,26 @@ report that names the convention that carried it, argues the nearest other label
 what evidence would change it. The adjudicator of record reviews the rows that carry a
 written case for another label and signs the table off, and stage 03c imports it
 ([`04-pipeline.md`](./04-pipeline.md#Stage-contracts)).
+
+**Four rules are applied at the sign-off**
+([`0032`](../decisions/0032-a-gold-slice-can-be-signed-off-in-part.md)). They were fixed on
+2026-12-23, when the first part of the slice of run `pool-a` was signed off. A rule changes
+the label of record and never an analyst's report. The table can carry what the analyst
+concluded beside the label, and what the label rests on, and the import keeps both
+([`04-pipeline.md`](./04-pipeline.md#Stage-contracts), 03c).
+
+- **Intact malicious code is `malicious` whether or not the file starts.** A file does not
+  stop being malicious because it cannot start. An informed owner of a machine would not
+  choose to run it, and it may be the store another running program reads the code from.
+  Where the analyst recorded such a file `undecidable`, under the convention above, the
+  sign-off makes it `malicious`.
+- **A label given to a file that does not run as it is stands.** The file keeps the label
+  its analyst gave it.
+- **A copy takes its twin's verdict when every code section equals the twin's.** The twin
+  is a file an analyst read. A copy that fails that check gets an analyst of its own.
+- **A third reader breaks a tie.** Where a second reader reaches another verdict than the
+  analyst, a third reads the file, and its verdict is the label of record.
+
+The slice of run `forced-c` was signed off on 2026-12-01, before these rules, with every
+verdict as recorded. It is not revised, and whether the first rule is applied to it is open
+([`99`](./99-open-questions.md#Blocking-a-real-model)).

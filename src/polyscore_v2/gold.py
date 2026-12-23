@@ -22,6 +22,13 @@ VERDICTS = tuple(str(v) for v in (Label.MALICIOUS, Label.UNWANTED, Label.UNDECID
 CONFIDENCES = ("high", "medium", "low")
 #: The columns the import reads from the adjudicator's table; its other columns are notes.
 TABLE_COLUMNS = ("n", "sha256", "group", "verdict", "confidence")
+#: What a label of record rests on: the analyst's own verdict, the file's content, an analysed
+#: twin's verdict, or a third reader's. see specs/03-labels.md § How the gold slice is adjudicated
+BASES = ("analyst", "content", "copy", "tiebreak")
+#: The two columns a table may add: what the analyst concluded, and what the label rests on.
+OPTIONAL_COLUMNS = ("analyst_verdict", "basis")
+#: The family markers a test row carries beside its scores, in the order stage 09 writes them.
+FAMILY_MARKERS = ("family_in_train", "family_in_refit")
 
 #: group -> (the cheap label, its reasons) that make a file eligible
 GROUPS = {
@@ -105,37 +112,78 @@ def _cluster(group: str, n: int) -> str:
     return f"single:{n}" if not name or name.startswith("single") else name
 
 
-def verdict_rows(table: pd.DataFrame, sheet: Sequence[str],
-                 content: pd.DataFrame | None = None) -> pd.DataFrame:
+def _part_lines(lines: Collection[int], n_sheet: int) -> list[int]:
+    """The sheet lines a part names, in order. Raises ValueError when it names none, names a line
+    twice, or names a line the sheet does not have."""
+    numbers = sorted(int(n) for n in lines)
+    if not numbers:
+        raise ValueError("the part names no line of the sheet")
+    if len(set(numbers)) != len(numbers):
+        raise ValueError("the part names a line of the sheet twice")
+    if numbers[0] < 1 or numbers[-1] > n_sheet:
+        raise ValueError(f"the part names a line outside the sheet's {n_sheet}")
+    return numbers
+
+
+def verdict_rows(table: pd.DataFrame, sheet: Sequence[str], content: pd.DataFrame | None = None,
+                 lines: Collection[int] | None = None) -> pd.DataFrame:
     """The adjudicator's table as grade-3 rows, in sheet order.
 
     Refused unless it holds every file of the sheet once and no other, each on the line number the
-    sheet gave it. `content` gives files that cannot start the label their content would carry.
+    sheet gave it. `lines` names the sheet lines (from 1) of a slice signed off in part: the table
+    must then hold exactly the files on those lines, and the rows are those files alone. `content`
+    gives files that cannot start the label their content would carry.
+
+    Two columns are optional. `basis` says what a label rests on (BASES; `analyst` when absent),
+    and `analyst_verdict` what the analyst concluded (the verdict when absent; empty for a copy no
+    analyst read). The rows carry them as `basis` and `analyst_label`.
     """
     missing = [c for c in TABLE_COLUMNS if c not in table.columns]
     if missing:
         raise ValueError(f"the verdict table has no column {missing}")
-    rows = table[list(TABLE_COLUMNS)].copy()
+    given = [c for c in OPTIONAL_COLUMNS if c in table.columns]
+    rows = table[[*TABLE_COLUMNS, *given]].copy()
     rows["n"] = rows["n"].astype(int)
-    for column in ("sha256", "group", "verdict", "confidence"):
+    for column in ("sha256", "group", "verdict", "confidence", *given):
         rows[column] = rows[column].astype(str).str.strip()
     if rows["sha256"].duplicated().any() or rows["n"].duplicated().any():
         raise ValueError("the verdict table holds a file or a line number twice")
-    if set(rows["sha256"]) != set(sheet) or len(rows) != len(sheet):
-        raise ValueError(f"the verdict table holds {len(rows)} files and the sheet {len(sheet)}, "
+    numbers = list(range(1, len(sheet) + 1)) if lines is None else _part_lines(lines, len(sheet))
+    files = [sheet[n - 1] for n in numbers]
+    if set(rows["sha256"]) != set(files) or len(rows) != len(files):
+        held = (f"the sheet {len(sheet)}" if lines is None
+                else f"the part {len(files)} of the sheet's {len(sheet)} lines")
+        raise ValueError(f"the verdict table holds {len(rows)} files and {held}, "
                          "and they are not the same files")
     rows = rows.sort_values("n").reset_index(drop=True)
-    if rows["n"].tolist() != list(range(1, len(sheet) + 1)) or rows["sha256"].tolist() != list(sheet):
+    if rows["n"].tolist() != numbers or rows["sha256"].tolist() != files:
         raise ValueError("a file is not on the line number the sheet gave it")
     for column, allowed in (("verdict", VERDICTS), ("confidence", CONFIDENCES)):
         bad = sorted(set(rows[column]) - set(allowed))
         if bad:
             raise ValueError(f"{column} outside {allowed}: {bad}")
+    basis = rows["basis"] if "basis" in rows else pd.Series("analyst", index=rows.index)
+    analyst = rows["analyst_verdict"] if "analyst_verdict" in rows else rows["verdict"]
+    bad = sorted(set(basis) - set(BASES))
+    if bad:
+        raise ValueError(f"basis outside {BASES}: {bad}")
+    bad = sorted(set(analyst) - set(VERDICTS) - {""})
+    if bad:
+        raise ValueError(f"analyst_verdict outside {VERDICTS}: {bad}")
+    if ((analyst == "") & (basis != "copy")).any():
+        raise ValueError("an analyst's verdict is empty on a basis other than copy")
+    if ((basis == "analyst") & (analyst != rows["verdict"])).any():
+        raise ValueError("a label rests on the analyst, and the analyst's verdict is another")
+    undecidable = str(Label.UNDECIDABLE)
+    if ((basis == "content") & ~((analyst == undecidable) & (rows["verdict"] != undecidable))).any():
+        raise ValueError("a label rests on the content, unless the analyst's verdict is undecidable and "
+                         "the label is not")
     out = pd.DataFrame({
         "sha256": rows["sha256"], "n": rows["n"], "label": rows["verdict"], "grade": int(Grade.ADJUDICATED),
         "confidence": rows["confidence"], "group": rows["group"],
         "cluster": [_cluster(g, n) for g, n in zip(rows["group"], rows["n"], strict=True)],
         "label_by_content": rows["verdict"],
+        "basis": basis, "analyst_label": analyst.mask(analyst == ""),
     })
     if content is not None:
         by_n = content.assign(n=content["n"].astype(int)).set_index("n")["label"].astype(str).str.strip()
@@ -176,6 +224,22 @@ def rows_of_slice(test: pd.DataFrame, scores: Mapping[str, np.ndarray], files: C
     for key, score in scores.items():
         out[key] = np.asarray(score, dtype="float64")[rows]
     return out
+
+
+def slice_from_kept(kept: pd.DataFrame, manifest: Mapping, files: Collection[str]) -> pd.DataFrame:
+    """A gold slice's test rows cut from the scores stage 09 kept for every test row, in the shape
+    `rows_of_slice` gives at an opening: `sha256`, the family markers the kept rows carry, one
+    column per model the kept manifest names. No label and no probability leaves with them.
+    Raises ValueError when the manifest names no model, or one the rows have no column for.
+    see specs/04-pipeline.md § Stage contracts"""
+    models = list(manifest.get("models") or [])
+    if not models:
+        raise ValueError("names no model")
+    lacking = [m for m in models if m not in kept.columns]
+    if lacking:
+        raise ValueError(f"has no column for the models {lacking}")
+    markers = [m for m in FAMILY_MARKERS if m in kept.columns]
+    return rows_of_slice(kept, {m: kept[m].to_numpy() for m in models}, files, keep=markers)
 
 
 def scores_for_slice(scored: pd.DataFrame, manifest: Mapping, *, split_id: str | None,

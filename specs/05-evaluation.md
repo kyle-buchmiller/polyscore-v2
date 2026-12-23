@@ -85,6 +85,14 @@ the pipeline holds:
 
 - **The verdicts close first.** The adjudicator signs the table off and stage 03c imports
   it. After that a verdict changes only through a dated revision recorded with the run.
+- **A slice can be signed off in part**
+  ([`0032`](../decisions/0032-a-gold-slice-can-be-signed-off-in-part.md)). Stage 03c then
+  imports the signed-off files alone, stage 07c reads those, and the other files stay
+  blind: no verdict of theirs is imported or read. The reading speaks for the signed-off
+  files, and not for the slice or for the band. Within a group of the draw the chance of a
+  file being drawn is unchanged, so the weights stand: a part chosen without looking at a
+  verdict, such as the files that are test rows of one run, is a random draw of the files
+  of each group that the same choice would take.
 - **The numbers are named in advance.** The three numbers, their weights, their error bars
   and the side readings are the stage's contract
   ([`04-pipeline.md`](./04-pipeline.md#Stage-contracts), 07c). A reading thought of after
@@ -109,6 +117,14 @@ the pipeline holds:
   one opening, and stage 07c reads the slice from them, on the models the fold was opened
   for ([`0026`](../decisions/0026-a-gold-slice-inside-the-test-fold.md)). The look is logged with the slice like any other. Until the fold
   is opened, that run cannot read the slice.
+- **A slice inside a fold that is already open is cut from the kept scores**
+  ([`0032`](../decisions/0032-a-gold-slice-can-be-signed-off-in-part.md)). When the slice
+  is named after the opening, stage 09 writes the scores of its files from the scores it
+  kept for every test row (`--from-kept`), and the fold is not opened again. That read is
+  logged beside the kept scores, in `reports/test_scores_access.log`, and the look at the
+  verdicts is logged with the slice like any other. The reading is outside the list that
+  [`0027`](../decisions/0027-every-test-row-leaves-the-opening-with-its-score.md) fixed, so
+  it is dated: 2026-12-23.
 - **A side run decides nothing.** Another run's refits read against this slice, and the
   same reading with each gold file's family held out of its training folds, are dated side
   runs of stage 07c. They are written beside the reading and logged with the slice. A wider

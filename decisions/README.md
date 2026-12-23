@@ -59,3 +59,4 @@ than one that records being right.
 | [0029](./0029-the-model-leaves-as-a-bundle.md) | The model leaves as a bundle, and the one-file path is checked against the matrix | Accepted |
 | [0030](./0030-the-gold-reading-counts-unwanted-as-malicious.md) | The gold reading that decides counts unwanted as malicious (amends 0020) | Accepted |
 | [0031](./0031-there-is-no-combiner.md) | There is no combiner, and the score is the calibrated output of the model (supersedes 0005) | Accepted |
+| [0032](./0032-a-gold-slice-can-be-signed-off-in-part.md) | A gold slice can be signed off in part, and malicious content decides the label (amends 0026) | Accepted |

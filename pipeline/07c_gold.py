@@ -28,7 +28,14 @@ another run's slice with this run's refits: the third number alone, logged with 
 A SLICE INSIDE THE TEST FOLD is read with the fold. When every gold file is a test row of the
 run, nothing is refit: a model's score is the one stage 09 wrote for the file when it opened
 the fold (`09_evaluate.py --gold <slice>`), so the models read are the ones the fold was
-opened for, 07d's refits among them. Until that file exists the stage stops and reads nothing.
+opened for, 07d's refits among them. For a slice named after the opening, stage 09 cuts the
+same scores from the ones it kept (`--gold <slice> --from-kept`) and the fold stays shut.
+Until that file exists the stage stops and reads nothing.
+
+A SLICE SIGNED OFF IN PART is read on its imported files (decisions/0032). When the manifest
+of the verdicts carries a `part`, the drawn rows are cut to the files 03c imported, and every
+number is computed on them as it is defined, with the weights the draw recorded. The report,
+its JSON and the access log say that a part was read. The slice's other files stay unread.
 
 Reads : data/gold/<slice>/{draw,verdicts}.parquet, data/runs/<run_id>/{features,labels}.parquet,
         splits/test.parquet (its `sha256` column: its rows are left out, or are the slice),
@@ -139,6 +146,12 @@ def main() -> None:
 
     renamed = verdicts.rename(columns={"label": "gold", "label_by_content": "gold_by_content",
                                        "group": "adjudicator_group"})
+    part = vm.get("part")
+    if part:   # a slice signed off in part: the reading is of the files 03c imported, and no other
+        drawn = drawn[drawn["sha256"].isin(set(verdicts["sha256"]))]
+        if len(drawn) != len(verdicts):
+            raise SystemExit(f"{len(drawn)} of the {len(verdicts)} files imported as a part are files of "
+                             "the draw")
     gold = drawn.rename(columns={"label": "cheap_label"}).merge(renamed, on="sha256", validate="one_to_one")
     if len(gold) != len(drawn):
         raise SystemExit(f"{len(gold)} of the {len(drawn)} drawn files have a verdict")
@@ -191,7 +204,8 @@ def main() -> None:
         scores_path = run.dir / "reports" / f"test_scores_{slice_id}.parquet"
         if not scores_path.exists():
             raise SystemExit(f"the gold files of run {slice_id} are test rows of run {run.run_id}, so they "
-                             f"are read with the test fold: run 09 with --gold {slice_id} first")
+                             f"are read with the test fold: run 09 with --gold {slice_id} first, at the "
+                             "opening or, once it has kept every test row's score, with --from-kept")
         written, opened = read_snapshot(scores_path)
         try:
             scored = scores_for_slice(written, opened, files=gold["sha256"].tolist(),
@@ -227,7 +241,8 @@ def main() -> None:
     # Every look at a slice is counted in one place, the log of the run it was drawn from. The
     # line is written after the last check of the inputs: a run that stops there read nothing.
     look = (f"07c_gold{f' run {run.run_id}' if borrowed else ''}{' family held out' if a.hold_family else ''}"
-            f"{' from the test read' if from_test else ''}")
+            f"{' from the test read' if from_test else ''}"
+            + (f" part {part['lines']} of {part['of']}" if part else ""))
     n_access = log_access(run.dir.parent / slice_id, f"{look} verdicts {str(vm.get('content_sha256'))[:12]}")
 
     raw = {m: [] for m in REFIT}
@@ -268,11 +283,12 @@ def main() -> None:
     out = {"stage": "07c_gold", "run_id": run.run_id, "slice": slice_id, "hold_family": a.hold_family,
            "written_at": dt.datetime.now(dt.UTC).isoformat(),
            "band": band, "files": int(len(gold)), "programs": int(gold["program"].nunique()),
-           "accesses": n_access, "signed_off": vm.get("signed_off"),
+           "accesses": n_access, "signed_off": vm.get("signed_off"), "part": part,
            "verdicts_content_sha256": vm.get("content_sha256"), "program_keys": named,
            "scorers": list(scores), "resamples": a.resamples,
            "from_test": None if not from_test else {
                "models": models, "test_access": opened.get("test_access"),
+               "from_kept": bool(opened.get("from_kept")),
                **{m: int(scored[m].sum()) for m in MARKERS if m in scored}},
            "repeats": None if from_test else a.repeats, "folds": None if from_test else a.folds,
            "rows_fitted": None if from_test else int(len(df)),
@@ -340,9 +356,12 @@ def render(out: dict) -> str:
     if frame is None:
         whose += f" read against the gold slice of run {out['slice']}"
     shared = "a program or a family string" if out["hold_family"] else "a program"
+    part = out["part"]
     lines = [
         f"gold -- {whose}, band {out['band']}: {out['files']} files in {out['programs']} "
         f"programs; verdicts signed off by {out['signed_off']}{looks}",
+        *([f"a part of the slice: {part['lines']} of its {part['of']} files are signed off and imported. "
+           "the reading is of those files alone; the others are not read."] if part else []),
         f"a program: files joined by {', '.join(out['program_keys'])}."]
     if named not in (None, out["rows_fitted"]):
         rest = ("a copy among the others is held out by its header build id alone."
@@ -355,8 +374,11 @@ def render(out: dict) -> str:
     read = out["from_test"]
     if read:
         seen = [f"{read[m]} have a family {where}" for m, where in MARKERS.items() if m in read]
-        lines += ["every file of the slice is a test row of the run: nothing is refit, and a model's score "
+        whole = "every file of the part" if part else "every file of the slice"
+        lines += [f"{whole} is a test row of the run: nothing is refit, and a model's score "
                   f"is the one stage 09 wrote when it opened the test fold (opening {read['test_access']}).",
+                  *(["the scores were cut from the ones that opening kept for every test row: the fold was "
+                     "not opened for this slice."] if read["from_kept"] else []),
                   f"of the {out['files']} files, {' and '.join(seen)}; a model may have trained on an "
                   "earlier file of a gold file's program."]
     else:
