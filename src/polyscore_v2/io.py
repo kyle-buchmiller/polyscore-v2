@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,15 @@ def write_snapshot(df: pd.DataFrame, path: Path, *, stage: str, **meta: Any) -> 
     }
     path.with_suffix(".manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
     return path
+
+
+def as_written(df: pd.DataFrame) -> tuple[pd.DataFrame, str]:
+    """The frame as write_snapshot would leave it, and the content hash its manifest would carry:
+    one parquet round trip in memory. Nothing is written."""
+    buffer = BytesIO()
+    df.to_parquet(buffer, index=False)
+    written = pd.read_parquet(buffer)
+    return written, _content_hash(written)
 
 
 def read_snapshot(path: Path) -> tuple[pd.DataFrame, dict[str, Any]]:

@@ -1,8 +1,11 @@
-"""The gold slice: its draw, the adjudicator's verdicts, and the shares and intervals read from them.
+"""The gold slice: its two draws, the adjudicator's verdicts, and the shares and intervals read from them.
 
-The draw takes files of one band at T, at random, in two groups by the cheap label. A slice can
-continue an earlier one: the earlier files that are still eligible stay, and each group is
-filled back up at random. see specs/04-pipeline.md § Stage contracts
+One draw takes files of one band at T, at random, in two groups by the cheap label. Such a slice
+can continue an earlier one: the earlier files that are still eligible stay, and each group is
+filled back up at random. The other draw goes across a fold of a run, every band: each stratum
+of band and label side is put in one random order, and the analysts read a queue that takes one
+file per stratum per round, so that any prefix of it is a stratified sample.
+see specs/04-pipeline.md § Stage contracts
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from polyscore_v2.labels import Grade, Label
+from polyscore_v2.labels import Grade, Label, is_positive
 from polyscore_v2.metrics import auc
 from polyscore_v2.splits import joined
 
@@ -104,6 +107,165 @@ def draw(
         report[group] = {"eligible": n, "drawn": per_group, "carried": int(kept.sum()), "new": need,
                          "pi_new": p_new, "earlier_pools": cells}
     return pd.concat(parts, ignore_index=True), report
+
+
+def _side(label: pd.Series) -> pd.Series:
+    """`positive` where the cheap label is of the training target's positive class, malicious or
+    unwanted, and `benign` for any other label."""
+    return pd.Series(np.where(is_positive(label.astype(str)), "positive", "benign"), index=label.index)
+
+
+def fold_strata(labelled: pd.DataFrame) -> pd.Series:
+    """Each file's stratum in a draw across a fold, `<band_t>|<side>`: its band at T and the side
+    of its cheap label, `positive` for malicious or unwanted and `benign` for any other label.
+    Raises ValueError when a file has no band at T or no label.
+    see specs/04-pipeline.md § Stage contracts"""
+    if labelled[["band_t", "label"]].isna().any(axis=None):
+        raise ValueError("a file has no band at T or no label")
+    return labelled["band_t"].astype(str) + "|" + _side(labelled["label"])
+
+
+def fold_eligible(labelled: pd.DataFrame, earlier: Mapping[str, Collection[str]]
+                  ) -> tuple[pd.DataFrame, dict[str, int]]:
+    """The files a draw across a fold may take: the fold's files that are in no earlier slice, each
+    with its `side` and its `gold_stratum`.
+
+    `labelled` is the fold, one row per file, with `sha256`, `label`, `band_t` and `trainable`;
+    `earlier` gives the files of each earlier slice by its name: for a slice that was itself drawn
+    across a fold, every file it recorded (`is_fold_draw`). Also returned: how many files of
+    the fold each earlier slice holds, a file of two slices counted in both. Raises ValueError
+    when the fold holds a file twice or a row that is not trainable.
+    see specs/04-pipeline.md § Stage contracts"""
+    if labelled["sha256"].duplicated().any():
+        raise ValueError("the fold holds a file twice")
+    if not labelled["trainable"].all():
+        raise ValueError("the fold holds a row that is not trainable")
+    in_fold = set(labelled["sha256"])
+    held = {name: len(set(files) & in_fold) for name, files in earlier.items()}
+    taken = set().union(*earlier.values())
+    eligible = labelled[~labelled["sha256"].isin(taken)].copy()
+    eligible["side"] = _side(eligible["label"])
+    eligible["gold_stratum"] = fold_strata(eligible)
+    return eligible, held
+
+
+def fold_draw(eligible: pd.DataFrame, rng: np.random.Generator, *, keep: int, rounds: int
+              ) -> tuple[pd.DataFrame, list[str], dict[str, dict[str, int]]]:
+    """A draw across a fold: every stratum in one random order, and the queue the analysts read.
+
+    The files of each `gold_stratum` are put in sha256 order and permuted once. The first `keep`
+    of that order are recorded, with `order_in_stratum` from 0 and `n_eligible`, the stratum's
+    size. The queue has `rounds` rounds: each takes one file per stratum, the strata in a fresh
+    random order, and a stratum gives its file number r in round r while it has one recorded.
+    `queue_n` is a file's place in the queue from 1, 0 for a file recorded and not queued, and
+    `round` is `order_in_stratum + 1`.
+
+    Returns the recorded rows sorted by `queue_n`, stratum and order, the queued files in queue
+    order, and each stratum's `eligible` and `recorded` counts. A stratum's first k files are a
+    simple random sample of it, so any prefix of the queue is a stratified sample. Raises
+    ValueError when no file is eligible, a file is eligible twice or has no stratum, or the
+    queue is asked for no round or for more rounds than `keep`.
+    see specs/04-pipeline.md § Stage contracts"""
+    if keep < 1 or not 1 <= rounds <= keep:
+        raise ValueError(f"keep {keep}, rounds {rounds}: both are at least 1, and a round past the files "
+                         "recorded per stratum would be empty")
+    if eligible.empty:
+        raise ValueError("no file is eligible")
+    if eligible["sha256"].duplicated().any() or eligible["gold_stratum"].isna().any():
+        raise ValueError("a file is eligible twice, or has no stratum")
+    parts, counts = [], {}
+    # The calls on the generator fix a recorded draw: one per stratum in name order, then one
+    # per round. A call more, a call fewer or a call in another place draws other files.
+    for name in sorted(eligible["gold_stratum"].unique()):
+        pool = eligible[eligible["gold_stratum"] == name].sort_values("sha256").reset_index(drop=True)
+        order = rng.permutation(len(pool))
+        kept = pool.iloc[order[:keep]].copy()
+        kept["order_in_stratum"] = np.arange(len(kept))
+        kept["n_eligible"] = len(pool)
+        parts.append(kept)
+        counts[name] = {"eligible": int(len(pool)), "recorded": int(len(kept))}
+    drawn = pd.concat(parts, ignore_index=True)
+
+    names = sorted(counts)
+    queue: list[tuple[str, int]] = []
+    for r in range(rounds):
+        for i in rng.permutation(len(names)):
+            if r < counts[names[i]]["recorded"]:
+                queue.append((names[i], r))
+    position = {key: n for n, key in enumerate(queue, 1)}
+    drawn["queue_n"] = [position.get(key, 0)
+                        for key in zip(drawn["gold_stratum"], drawn["order_in_stratum"], strict=True)]
+    drawn["round"] = drawn["order_in_stratum"] + 1
+    drawn = drawn.sort_values(["queue_n", "gold_stratum", "order_in_stratum"]).reset_index(drop=True)
+    files = drawn.loc[drawn["queue_n"] > 0, "sha256"].tolist()
+    if len(set(files)) != len(files) or len(files) != len(queue):
+        raise ValueError("the queue is not one row per file")
+    return drawn, files, counts
+
+
+def is_fold_draw(manifest: Mapping) -> bool:
+    """Whether a draw's manifest is of a slice drawn across a fold: such a manifest carries a
+    `fold`. A later draw across a fold leaves that slice out with every file it recorded, not
+    with its queue alone, because a top-up of it reads further down the recorded order.
+    see specs/04-pipeline.md § Stage contracts"""
+    return "fold" in manifest
+
+
+def _kind(dtype: object) -> str:
+    """The kind of a column's dtype. Two dtypes of one kind compare value for value exactly."""
+    for kind, test in (("bool", pd.api.types.is_bool_dtype), ("integer", pd.api.types.is_integer_dtype),
+                       ("float", pd.api.types.is_float_dtype),
+                       ("datetime", pd.api.types.is_datetime64_any_dtype)):
+        if test(dtype):
+            return kind
+    return "text" if pd.api.types.is_string_dtype(dtype) else str(dtype)
+
+
+def _equal(a: pd.Series, b: pd.Series) -> np.ndarray:
+    """Row by row, whether two columns hold the same value. Two missing values are the same, and
+    no value is the same across two kinds of dtype: an integer read as a float can lose digits."""
+    a, b = a.reset_index(drop=True), b.reset_index(drop=True)
+    if _kind(a.dtype) != _kind(b.dtype):
+        return np.zeros(len(a), dtype=bool)
+    try:
+        same = (a == b).to_numpy(dtype=bool, na_value=False)
+    except (TypeError, ValueError, NotImplementedError):
+        same = np.zeros(len(a), dtype=bool)
+    return same | (a.isna() & b.isna()).to_numpy()
+
+
+def draw_differences(recorded: pd.DataFrame, recomputed: pd.DataFrame) -> dict:
+    """Where a recomputed draw departs from the recorded one, row for row in the order given:
+    counts and column names, never a row.
+
+    `rows` is the two lengths, and `only_recorded` and `only_recomputed` the columns one frame
+    lacks. Over the columns and rows both hold, `columns` names those in which a value differs
+    and `rows_differing` counts the rows that hold such a value. `dtypes` gives the columns whose
+    dtype differs, which is no difference of values while the two are of one kind, and
+    `column_order` says whether the shared columns come in the same order. `same` is True when
+    the frames hold the same columns and rows and no value differs.
+    see specs/04-pipeline.md § Stage contracts"""
+    shared = [c for c in recorded.columns if c in recomputed.columns]
+    n = min(len(recorded), len(recomputed))
+    differs, columns = np.zeros(n, dtype=bool), []
+    for column in shared:
+        off = ~_equal(recorded[column].iloc[:n], recomputed[column].iloc[:n])
+        if off.any():
+            columns.append(column)
+            differs |= off
+    out = {
+        "rows": [len(recorded), len(recomputed)],
+        "only_recorded": [c for c in recorded.columns if c not in recomputed.columns],
+        "only_recomputed": [c for c in recomputed.columns if c not in recorded.columns],
+        "columns": columns,
+        "rows_differing": int(differs.sum()),
+        "dtypes": {c: [str(recorded[c].dtype), str(recomputed[c].dtype)] for c in shared
+                   if recorded[c].dtype != recomputed[c].dtype},
+        "column_order": shared == [c for c in recomputed.columns if c in recorded.columns],
+    }
+    out["same"] = not (len(recorded) != len(recomputed) or out["only_recorded"] or out["only_recomputed"]
+                       or columns)
+    return out
 
 
 def _cluster(group: str, n: int) -> str:

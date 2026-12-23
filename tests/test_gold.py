@@ -1,9 +1,10 @@
-"""Guards on the gold slice: its draw and the probability it records, the import of the verdicts,
+"""Guards on the gold slice: its two draws and what each records, the import of the verdicts,
 and the shares and bootstrap resamples the reading uses."""
 
 from __future__ import annotations
 
 import itertools
+from collections.abc import Mapping
 from fractions import Fraction
 
 import numpy as np
@@ -17,10 +18,15 @@ from polyscore_v2.gold import (
     Earlier,
     classes,
     draw,
+    draw_differences,
     effective_n,
     empty_cell,
     exact_ends,
+    fold_draw,
+    fold_eligible,
+    fold_strata,
     interval,
+    is_fold_draw,
     measure,
     pools,
     resamples,
@@ -31,9 +37,10 @@ from polyscore_v2.gold import (
     verdict_rows,
     with_family,
 )
+from polyscore_v2.io import as_written, read_snapshot, write_snapshot
 from polyscore_v2.labels import Grade, Label
 
-MAL, BEN = str(Label.MALICIOUS), str(Label.BENIGN)
+MAL, BEN, UNW = str(Label.MALICIOUS), str(Label.BENIGN), str(Label.UNWANTED)
 
 
 def _labelled(n_accrued: int, n_stayed: int, other: int = 0, start: int = 0) -> pd.DataFrame:
@@ -184,6 +191,270 @@ def test_a_file_whose_group_changed_is_counted_with_the_pool_it_came_from():
     p_new = report["accrued"]["pi_new"]
     p_kept = cells["stayed"]["carried"] / 5
     assert rows["pi_gold"].to_numpy() == pytest.approx(p_kept + (1 - p_kept) * p_new)
+
+
+def _fold(sizes: Mapping[tuple[str, str], int]) -> pd.DataFrame:
+    """A labelled fold: for each band at T and cheap label, that many trainable files."""
+    cells = [cell for cell, n in sizes.items() for _ in range(n)]
+    return pd.DataFrame({
+        "sha256": [f"{i:064x}" for i in range(len(cells))],
+        "label": [label for _, label in cells],
+        "band_t": [band for band, _ in cells],
+        "trainable": True,
+    })
+
+
+#: Five strata of unequal size: some hold fewer files than the tests below ask to record.
+UNEQUAL = {("clean", BEN): 30, ("clean", MAL): 12, ("contested", UNW): 5, ("contested", BEN): 3,
+           ("leaning_malicious", MAL): 9}
+
+
+def _eligible(sizes: Mapping[tuple[str, str], int] = UNEQUAL) -> pd.DataFrame:
+    """Every file of a labelled fold, with its side and its stratum: no earlier slice holds one."""
+    return fold_eligible(_fold(sizes), {})[0]
+
+
+def _rng(stream: int = 11) -> np.random.Generator:
+    """The generator a fold draw is given: one seed, then the draw's own stream."""
+    return np.random.default_rng(np.random.SeedSequence((7, stream)))
+
+
+def test_a_fold_stratum_is_the_band_and_the_side_with_unwanted_on_the_positive_side():
+    labelled = pd.DataFrame({"band_t": ["clean", "clean", "contested", "consensus_malicious"],
+                             "label": [MAL, BEN, UNW, BEN]})
+    assert fold_strata(labelled).tolist() == ["clean|positive", "clean|benign", "contested|positive",
+                                              "consensus_malicious|benign"]
+    eligible = _eligible({("contested", UNW): 2, ("contested", MAL): 1, ("contested", BEN): 1})
+    assert eligible["side"].tolist() == ["positive", "positive", "positive", "benign"]
+    assert eligible["gold_stratum"].tolist() == ["contested|positive"] * 3 + ["contested|benign"]
+    with pytest.raises(ValueError, match="no band at T"):
+        fold_strata(labelled.assign(band_t=["clean", None, "contested", "clean"]))
+
+
+def test_a_small_fold_draw_is_this_queue():
+    """The literal queue fixes the generator's calls: one permutation per stratum in name order,
+    then one per round. A call more, a call fewer or a call in another place gives another queue,
+    and so does a numpy whose stream for this seed is another one. A recorded slice could then
+    not be recomputed."""
+    eligible = _eligible({("clean", BEN): 5, ("clean", MAL): 2, ("contested", UNW): 3, ("contested", BEN): 4})
+    drawn, queue, counts = fold_draw(eligible, _rng(), keep=3, rounds=3)
+    assert [int(s, 16) for s in queue] == [9, 10, 6, 2, 8, 3, 13, 5, 7, 12, 4]
+    assert counts == {"clean|benign": {"eligible": 5, "recorded": 3},
+                      "clean|positive": {"eligible": 2, "recorded": 2},
+                      "contested|benign": {"eligible": 4, "recorded": 3},
+                      "contested|positive": {"eligible": 3, "recorded": 3}}
+    rows = zip((int(s, 16) for s in drawn["sha256"]), drawn["gold_stratum"], drawn["order_in_stratum"],
+               drawn["n_eligible"], drawn["queue_n"], drawn["round"], strict=True)
+    assert list(rows) == [
+        (9, "contested|positive", 0, 3, 1, 1), (10, "contested|benign", 0, 4, 2, 1),
+        (6, "clean|positive", 0, 2, 3, 1), (2, "clean|benign", 0, 5, 4, 1),
+        (8, "contested|positive", 1, 3, 5, 2), (3, "clean|benign", 1, 5, 6, 2),
+        (13, "contested|benign", 1, 4, 7, 2), (5, "clean|positive", 1, 2, 8, 2),
+        (7, "contested|positive", 2, 3, 9, 3), (12, "contested|benign", 2, 4, 10, 3),
+        (4, "clean|benign", 2, 5, 11, 3),
+    ]
+
+
+def test_a_fold_draw_is_fixed_by_its_seed_and_stream_and_not_by_the_order_of_the_rows():
+    eligible = _eligible()
+    drawn, queue, counts = fold_draw(eligible, _rng(11), keep=6, rounds=4)
+    again, again_queue, again_counts = fold_draw(eligible.sample(frac=1.0, random_state=0), _rng(11),
+                                                 keep=6, rounds=4)
+    pd.testing.assert_frame_equal(drawn, again)
+    assert queue == again_queue and counts == again_counts
+    _, other, _ = fold_draw(eligible, _rng(12), keep=6, rounds=4)
+    assert other != queue
+
+
+def test_any_prefix_of_the_queue_holds_the_first_files_of_each_stratum():
+    drawn, queue, counts = fold_draw(_eligible(), _rng(), keep=10, rounds=8)
+    queued = drawn[drawn["queue_n"] > 0]
+    assert queued["sha256"].tolist() == queue
+    assert queued["queue_n"].tolist() == list(range(1, len(queue) + 1))
+    by_file = drawn.set_index("sha256")
+    # A round is a run of the queue: one file of each stratum that still has one, its next in order.
+    round_of, at = {}, 0
+    for r in range(8):
+        left = sorted(name for name, c in counts.items() if c["recorded"] > r)
+        files = queue[at:at + len(left)]
+        at += len(left)
+        assert sorted(by_file.loc[files, "gold_stratum"]) == left
+        assert (by_file.loc[files, "order_in_stratum"] == r).all()
+        round_of.update(dict.fromkeys(files, r + 1))
+    assert at == len(queue) == 8 + 8 + 5 + 3 + 8
+    assert (queued["round"] == queued["sha256"].map(round_of)).all()
+    # So a stratum's first k files are its files of rounds 1 to k, each with the chance k / n_eligible.
+    for name, rows in drawn.groupby("gold_stratum"):
+        for k in range(1, 9):
+            first = set(rows.loc[rows["order_in_stratum"] < k, "sha256"])
+            assert first == {s for s in rows["sha256"] if round_of.get(s, 99) <= k}
+        assert (rows["n_eligible"] == counts[name]["eligible"]).all()
+        assert sorted(rows["order_in_stratum"]) == list(range(counts[name]["recorded"]))
+
+
+def test_each_file_of_a_stratum_is_recorded_as_often_as_any_other():
+    """Over many streams a file is among its stratum's first k about k / n_eligible of the time."""
+    eligible = _eligible({("clean", BEN): 5, ("contested", MAL): 4})
+    times = pd.Series(0, index=eligible["sha256"])
+    for stream in range(300):
+        drawn, _, _ = fold_draw(eligible, _rng(stream), keep=2, rounds=2)
+        times[drawn["sha256"]] += 1
+    share = (times / 300).to_numpy()
+    assert share[:5] == pytest.approx(2 / 5, abs=0.1)
+    assert share[5:] == pytest.approx(2 / 4, abs=0.1)
+
+
+def test_more_rounds_only_extend_the_queue():
+    eligible = _eligible()
+    short_rows, short, _ = fold_draw(eligible, _rng(), keep=10, rounds=4)
+    long_rows, long, _ = fold_draw(eligible, _rng(), keep=10, rounds=8)
+    assert len(long) > len(short) and long[:len(short)] == short
+    key = ["gold_stratum", "order_in_stratum"]
+    own = ["sha256", *key, "n_eligible", "round"]
+    pd.testing.assert_frame_equal(short_rows.sort_values(key)[own].reset_index(drop=True),
+                                  long_rows.sort_values(key)[own].reset_index(drop=True))
+    was, now = short_rows.set_index("sha256")["queue_n"], long_rows.set_index("sha256")["queue_n"]
+    queued = was[was > 0].index
+    assert (now[queued] == was[queued]).all()                   # a queued file keeps its number
+    later = now[was[was == 0].index]
+    assert ((later == 0) | (later > len(short))).all()          # and a new one comes after them all
+
+
+def test_a_larger_keep_changes_no_row_recorded_before():
+    eligible = _eligible()
+    few, few_queue, _ = fold_draw(eligible, _rng(), keep=4, rounds=3)
+    many, many_queue, _ = fold_draw(eligible, _rng(), keep=9, rounds=3)
+    assert many_queue == few_queue and len(many) > len(few)
+    pd.testing.assert_frame_equal(many[many["order_in_stratum"] < 4].reset_index(drop=True), few)
+
+
+def test_a_file_of_an_earlier_slice_is_never_drawn():
+    fold = _fold(UNEQUAL)
+    files = fold["sha256"].tolist()
+    # The second slice continues the first, so they share files. One file is of no fold row.
+    earlier = {"first": [*files[:6], "f" * 64], "second": files[3:10]}
+    eligible, held = fold_eligible(fold, earlier)
+    assert held == {"first": 6, "second": 7}                    # a file of both slices counts in both
+    assert set(eligible["sha256"]) == set(files[10:])           # ten files leave the fold, not thirteen
+    drawn, queue, counts = fold_draw(eligible, _rng(), keep=30, rounds=30)
+    assert set(drawn["sha256"]) == set(queue) == set(files[10:])
+    assert sum(c["eligible"] for c in counts.values()) == len(files) - 10
+
+
+def test_a_draw_manifest_with_a_fold_is_of_a_slice_drawn_across_a_fold():
+    assert is_fold_draw({"stage": "03b_gold_draw", "slice": "s", "fold": "test", "keep_per_stratum": 250})
+    assert is_fold_draw({"fold": "test (date split)"})          # whatever it says of the fold
+    assert not is_fold_draw({"stage": "03b_gold_draw", "band": "contested", "per_group": 100,
+                             "continues": None})
+    assert not is_fold_draw({})
+
+
+def test_a_slice_drawn_across_a_fold_is_left_out_with_every_file_it_recorded():
+    """Left out by its queue alone, the files it recorded below the queue would be eligible again,
+    and a top-up of it, which reads further down its order, would share them with a later slice."""
+    fold = _fold(UNEQUAL)
+    first, queue, _ = fold_draw(fold_eligible(fold, {})[0], _rng(1), keep=4, rounds=2)
+    below = set(first["sha256"]) - set(queue)
+    assert (len(first), len(queue), len(below)) == (19, 10, 9)
+    eligible, held = fold_eligible(fold, {"first": first["sha256"].tolist()})
+    assert held == {"first": 19}
+    # The later draw records every file left, since keep is above every stratum: none is the first's.
+    second, _, _ = fold_draw(eligible, _rng(2), keep=30, rounds=2)
+    assert len(second) == len(fold) - 19 and not set(second["sha256"]) & set(first["sha256"])
+    by_queue, _ = fold_eligible(fold, {"first": queue})
+    assert below <= set(by_queue["sha256"])
+
+
+def test_a_stratum_smaller_than_keep_records_all_of_its_files():
+    fold = _fold({("clean", BEN): 30, ("contested", UNW): 3})
+    drawn, queue, counts = fold_draw(fold_eligible(fold, {})[0], _rng(), keep=10, rounds=10)
+    assert counts == {"clean|benign": {"eligible": 30, "recorded": 10},
+                      "contested|positive": {"eligible": 3, "recorded": 3}}
+    small = drawn[drawn["gold_stratum"] == "contested|positive"]
+    assert set(small["sha256"]) == set(fold["sha256"].iloc[30:])
+    assert sorted(small["order_in_stratum"]) == [0, 1, 2] and (small["n_eligible"] == 3).all()
+    assert len(queue) == 10 + 3 and (drawn["queue_n"] > 0).all()    # it leaves the queue after round 3
+
+
+def test_a_fold_with_a_row_that_is_not_trainable_or_a_file_twice_is_refused():
+    fold = _fold(UNEQUAL)
+    with pytest.raises(ValueError, match="not trainable"):
+        fold_eligible(fold.assign(trainable=[False, *[True] * (len(fold) - 1)]), {})
+    with pytest.raises(ValueError, match="holds a file twice"):
+        fold_eligible(pd.concat([fold, fold.iloc[:1]]), {})
+
+
+@pytest.mark.parametrize(("keep", "rounds"), [(0, 0), (5, 0), (0, 1), (5, 6)])
+def test_a_queue_of_no_round_or_of_more_rounds_than_files_recorded_is_refused(keep, rounds):
+    with pytest.raises(ValueError, match=f"keep {keep}, rounds {rounds}"):
+        fold_draw(_eligible(), _rng(), keep=keep, rounds=rounds)
+
+
+def test_a_fold_draw_with_no_eligible_file_or_with_a_file_twice_is_refused():
+    eligible = _eligible()
+    with pytest.raises(ValueError, match="no file is eligible"):
+        fold_draw(eligible.iloc[:0], _rng(), keep=3, rounds=3)
+    with pytest.raises(ValueError, match="eligible twice"):
+        fold_draw(pd.concat([eligible, eligible.iloc[:1]]), _rng(), keep=3, rounds=3)
+
+
+def _drawn() -> pd.DataFrame:
+    """A small fold draw: fifteen recorded rows of five strata, ten of them queued, and one
+    column with a missing value."""
+    drawn, _, _ = fold_draw(_eligible(), _rng(), keep=3, rounds=2)
+    return drawn.assign(delta_m=[np.nan, *np.arange(14.0)])
+
+
+def test_a_recomputed_draw_that_is_the_recorded_one_shows_no_difference():
+    drawn = _drawn()
+    assert draw_differences(drawn, drawn.copy()) == {
+        "rows": [15, 15], "only_recorded": [], "only_recomputed": [], "columns": [], "rows_differing": 0,
+        "dtypes": {}, "column_order": True, "same": True}       # two missing values are the same
+
+
+def test_a_changed_value_is_counted_by_row_and_named_by_column():
+    drawn = _drawn()
+    other = drawn.copy()
+    other.loc[[0, 2], "queue_n"] += 1
+    other.loc[2, "round"] = 99
+    found = draw_differences(drawn, other)
+    assert not found["same"] and found["columns"] == ["queue_n", "round"] and found["rows_differing"] == 2
+    other = drawn.copy()
+    other.loc[0, "delta_m"] = 0.5
+    assert draw_differences(drawn, other)["columns"] == ["delta_m"]     # a missing value is not a number
+    swapped = drawn.iloc[[1, 0, *range(2, 15)]].reset_index(drop=True)
+    assert draw_differences(drawn, swapped)["rows_differing"] == 2      # rows are compared in their order
+
+
+def test_a_dtype_of_the_same_kind_is_no_difference_and_another_kind_is_one():
+    drawn = _drawn()
+    found = draw_differences(drawn, drawn.astype({"n_eligible": "int32", "sha256": object}))
+    assert found["same"] and sorted(found["dtypes"]) == ["n_eligible", "sha256"]
+    # An integer read as a float can lose digits, so the two kinds are never found equal.
+    found = draw_differences(drawn, drawn.astype({"n_eligible": "float64"}))
+    assert not found["same"] and found["columns"] == ["n_eligible"] and found["rows_differing"] == 15
+
+
+def test_a_column_or_a_row_only_one_draw_holds_is_a_difference_and_the_order_of_columns_is_not():
+    drawn = _drawn()
+    found = draw_differences(drawn, drawn.drop(columns="round").assign(extra=1))
+    assert (found["only_recorded"], found["only_recomputed"], found["same"]) == (["round"], ["extra"], False)
+    found = draw_differences(drawn, drawn.iloc[:-1])
+    assert (found["rows"], found["rows_differing"], found["same"]) == ([15, 14], 0, False)
+    found = draw_differences(drawn, drawn[drawn.columns[::-1]])
+    assert found["same"] and not found["column_order"]
+
+
+def test_a_draw_recomputed_in_memory_has_the_hash_its_manifest_would_carry(tmp_path):
+    drawn = _drawn().assign(scoring_moment=pd.Timestamp("2026-06-01 12:00:00"))
+    write_snapshot(drawn, tmp_path / "draw.parquet", stage="03b_gold_draw")
+    recorded, manifest = read_snapshot(tmp_path / "draw.parquet")
+    written, content = as_written(drawn)
+    assert content == manifest["content_sha256"]
+    pd.testing.assert_frame_equal(written, recorded)
+    assert draw_differences(recorded, written)["same"]
+    assert as_written(drawn.assign(round=0))[1] != content
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["draw.manifest.json", "draw.parquet"]
 
 
 def _table(n: int = 6) -> tuple[pd.DataFrame, list[str]]:

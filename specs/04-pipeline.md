@@ -43,7 +43,7 @@ types and will not silently turn a hash into a number.
 | `02_compose.py` | base (+ one run's cohort) | `data/reports/composition_<window>[_<run_id>].txt` | pandas |
 | `03a_sandbox_findings.py` | run cohort, the pool's day files | `data/runs/<run_id>/sandbox_findings.parquet` (+ manifest) | pandas, the `zstd` CLI |
 | `03_label.py` | run cohort + the base's assertions (+ 03a's sandbox findings) | `data/runs/<run_id>/labels.parquet`, `labels.report.txt` | pandas |
-| `03b_gold_draw.py` | run cohort + labels; with `--continues`, the earlier run's and its gold draw | `data/gold/<run_id>/draw.parquet` (+ manifest), `review.csv`, `hashes.txt`; with `--continues`, `new_hashes.txt` | pandas |
+| `03b_gold_draw.py` | run cohort + labels; with `--continues`, the earlier run's and its gold draw; with `--fold test`, the `sha256` column of **test** and no other, the columns of the labels and the cohort that the draw records, the manifests of the labels and of the split, and of each excluded slice its draw manifest and its `hashes.txt`, or the `sha256` column of its recorded draw when that slice was itself drawn across a fold (+ with `--verify`, the slice's recorded draw, its manifest and its `hashes.txt`) | `data/gold/<run_id>/draw.parquet` (+ manifest), `review.csv`, `hashes.txt`; with `--continues`, `new_hashes.txt`; with `--fold test`, the same three files under `data/gold/<slice>/`, and with `--verify` nothing | pandas |
 | `03c_gold_import.py` | the adjudicator's verdict table + the gold draw's sheet (+ for a slice signed off in part, the list of its sheet lines) | `data/gold/<run_id>/verdicts.parquet` (+ manifest) | pandas |
 | `03d_static_block.py` | run cohort, the pool's day files, the local signature read's records, optionally the resources pull's day files | `data/runs/<run_id>/static_block.parquet` (manifest carries the column vocabulary) | pandas, numpy, the `zstd` CLI |
 | `04_features.py` | run cohort + assertions (+ 03d's static block) | `data/runs/<run_id>/features.parquet` (manifest carries the column groups) | pandas, numpy |
@@ -305,6 +305,75 @@ sheet holds all the files, reshuffled. Only a plain draw is continued, and only 
 earlier run's labels are the ones its draw read: the earlier pools are rebuilt from them
 and checked against the sizes that draw recorded. The draw itself is
 `src/polyscore_v2/gold.py`.
+
+**A slice can also be drawn across a fold, every band**
+([`0033`](../decisions/0033-a-gold-slice-drawn-across-the-test-fold.md)). `03b --fold test`
+draws from the test fold of the run, the one fold it accepts. The slice takes a name of its
+own, `--slice`, and is written under `data/gold/<slice>/`. The name is one that no run has:
+`data/gold/<run_id>/` belongs to the slice that run draws from one band, so the stage
+refuses a name for which `data/runs/<name>/` exists. A run that later takes the name of
+such a slice draws no band slice there, with `--overwrite` or without: the stage stops at
+the recorded draw. The eligible files are the rows of the fold that are in no slice
+`--excludes` names. A slice drawn from one band is excluded by its
+sheet: a file is out when the `hashes.txt` of that slice lists it. A slice that was itself
+drawn across a fold is excluded with every file it recorded, queued or not, because a top-up
+of it reads further down the recorded order. The draw manifest of the excluded slice tells
+the two apart. When it carries a `fold` key, the stage reads the `sha256` column of that
+slice's `draw.parquet` and no other column of it. The stage stops when an excluded slice has
+no draw manifest. The stage reads the `sha256` column of `splits/test.parquet` and no other
+column of the fold. It joins those files one to one to the run's labels and cohort, and it
+stops unless every row of the fold is trainable. It reads no score and no model. The strata
+are the band at T crossed with the side of the cheap label. The side is `positive` for
+`malicious` or `unwanted`, the positive class of the training target
+([`0020`](../decisions/0020-unwanted-counts-as-malicious.md)), and `benign` otherwise. A
+stratum is written `<band_t>|<side>` in the column `gold_stratum`. In this mode the stage
+reads the columns it needs and never the run's base, so it does not read through
+`runs.load_run`.
+
+**Each stratum is put in one random order, and the analysts read a queue.** The files of a
+stratum are sorted by `sha256` and permuted once. The first `--keep` files of that order are
+recorded, 250 unless set, each with `order_in_stratum` from 0 and with `n_eligible`, the
+size of its stratum. A smaller stratum records all of its files. The queue has `--rounds`
+rounds, 60 unless set. A round takes one file from every stratum, with the strata in a
+fresh random order, and a stratum gives its file number `r` in round `r` for as long as it
+has one recorded. `queue_n` is the place of a file in the queue from 1, and 0 for a file
+that is recorded and not queued. `round` is `order_in_stratum + 1`. A file's number in the
+queue therefore says nothing about its stratum. The first `k` files of a stratum are a
+simple random sample of it, each file with the inclusion probability `k / n_eligible`, so
+any prefix of the queue is a stratified random sample of the eligible files. That is what
+the order is for. The slice can be signed off as far as the analysts got, and it is topped
+up by reading further down the same order, never by a redraw. The generator is
+`numpy.random.default_rng` over `SeedSequence((seed, stream))`: the seed every stage shares,
+`POLYSCORE_RANDOM_SEED`, then `--stream`, the draw's own number, so that two slices of one
+fold do not share an order. It is called once per stratum in name order, and then once per
+round. The number of those calls and their order fix the draw, and a change to either draws
+other files.
+
+**A draw across a fold is made once, and it can be recomputed.** `draw.parquet` holds the
+recorded rows with their labels, strata and sizes, sorted by `queue_n`, stratum and order.
+Its manifest records the run, the slice, the fold, both numbers of the seed, the files
+recorded per stratum, the rounds queued, the eligible and recorded counts of each stratum,
+the rows of the fold, the eligible rows, the hash that the manifest of the labels carries
+and the id of the split. It also records how many files of the fold each excluded slice
+holds. A file that two of those slices hold counts in both, so these counts can sum to more
+than the files excluded. `hashes.txt` lists the queued files in queue order, and
+`review.csv` is the analysts' sheet in the same order: hash, portal link and empty verdict
+columns. The stage needs `--slice` and `--stream`. It stops when the slice already has a
+draw, and it refuses `--band`, `--per-group`, `--continues` and `--overwrite`. `--verify`
+recomputes the draw from the inputs and compares it with the recorded `draw.parquet`, every
+column of every row in order, and with `hashes.txt` line for line. A dtype may differ only
+within one kind, where the values still compare exactly. It writes nothing. It prints
+whether the recorded draw is reproduced, or how many rows differ and in which columns, and
+it exits non-zero on any difference. It also says whether the recomputed draw has the
+content hash that the recorded manifest carries. A hash that differs while every value is
+the same is reported with the dtype or the column order behind it, and is not a failure.
+
+**The draw is blind until the sign-off.** The sheet carries no stratum. In every mode the
+stage prints counts per stratum and never the stratum, side, label, reason or band of a
+file, and nobody reads any of those for a drawn file before its verdict is signed off. The
+weights of such a slice exist only once a part of it is signed off, and its import and its
+reading are not built ([`99`](./99-open-questions.md#Blocking-a-real-model)). The draw
+itself is `src/polyscore_v2/gold.py`.
 
 **03c · gold import.** The adjudicator's table becomes grade-3 rows. The stage reads a
 tab-separated table with one row per file of the sheet (`n`, `sha256`, `group`, `verdict`,

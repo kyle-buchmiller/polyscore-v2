@@ -275,6 +275,23 @@ only access.
   is not defined: the draws come from different runs, each with its own pools and its own
   chances of being drawn. Open: a pooled reading and what it would speak for, or a rule
   that slices are set side by side and never pooled.
+- **The import and the reading of a slice drawn across the fold.** Stage 03b draws such a
+  slice ([`0033`](../decisions/0033-a-gold-slice-drawn-across-the-test-fold.md),
+  [`04`](./04-pipeline.md#Stage-contracts)), and stages 03c and 07c cannot take it yet. Its
+  weights exist only once a part is signed off: the inclusion probability of a file is
+  `k / n_eligible` for the `k` files of its stratum that are signed off, and the draw
+  records `n_eligible` and no probability. Open: an import that checks that the signed-off
+  files of every stratum are exactly its first `k` by `order_in_stratum`, and that records
+  `k`; a reading that gives its numbers per band and for the whole fold, where stage 07c
+  reads two groups of one band; and where the access log of such a slice lives. Stage 07c
+  keeps the log under the run a slice is named after, and this slice is named after none.
+- **Topping up a slice drawn across the fold.** The order is made for it: more rounds only
+  extend the queue, and a larger `--keep` changes no row recorded before
+  ([`04`](./04-pipeline.md#Stage-contracts)). It is not built. Stage 03b stops when the
+  slice has a draw, so nothing writes the rounds after the recorded ones, and nothing
+  checks that the longer queue begins with the recorded one. A top-up past the files
+  recorded per stratum is another matter: a later slice across the same fold excluded only
+  the files recorded then.
 - **The family key of the second reading.** Stage 09 reads the test fold a second time on
   the rows whose family is not in train
   ([0019](../decisions/0019-the-split-is-by-date-alone.md)), and the family is the modal
@@ -406,7 +423,12 @@ only access.
   provisional probability averages 0.20 where 0.83 of the decided files are malicious or
   unwanted ([`13`](./13-rescan-pool.md#Pool-runs)). The order is right and the scale is not,
   so a colour line on the model's scale means little yet. Open: a calibration set of
-  adjudicated files from every band, drawn with recorded odds, and its size.
+  adjudicated files from every band, drawn with recorded odds, and its size. A slice drawn
+  across the test fold holds files of every band, and the odds of each follow from what its
+  draw records ([`0033`](../decisions/0033-a-gold-slice-drawn-across-the-test-fold.md)).
+  Open with it: whether part of that slice serves as this calibration set. Any set of whole
+  rounds of its queue is itself a stratified sample, so rounds named before a verdict is
+  read can be split between calibration and reading without bias.
 - **A score for ELF files.** The model is fitted on PE files. With the PE-only columns
   missing it trails a fit on the engine columns alone, and that fit does not beat the
   incumbent in the contested band, on a PE stand-in ([`13`](./13-rescan-pool.md#Pool-runs)).

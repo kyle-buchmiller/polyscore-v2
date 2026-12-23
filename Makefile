@@ -31,6 +31,7 @@ BASELINES_FLAGS ?=
 NOISE_FLAGS     ?=
 # GOLD_FLAGS=--per-group N --band <band> for the gold draw; the default is 100 per group from the contested band.
 # GOLD_FLAGS=--continues <run> tops that run's gold slice up under POLYSCORE_RUN_ID instead of drawing anew
+# GOLD_FLAGS=--fold test --slice <name> --stream N draws a slice across the run's test fold; --verify recomputes it
 GOLD_FLAGS      ?=
 # GOLD_IMPORT_FLAGS=--verdicts <table> --signed-off "<who>, <date>" [--content <table>] for the gold import
 GOLD_IMPORT_FLAGS ?=

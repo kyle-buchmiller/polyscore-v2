@@ -28,9 +28,11 @@ Enforcement is physical, not procedural:
 
 - `05_split.py` writes the test split to `data/splits/test.parquet`;
 - **nothing in `pipeline/` loads it except `09_evaluate.py`**; 07b and 07c read its
-  `sha256` column alone, to leave its rows out of their folds, and `10_final_fit.py` takes it
-  as training rows for the model that ships, once its reading is kept
-  ([`0028`](../decisions/0028-the-model-that-ships-is-fitted-on-every-fold.md));
+  `sha256` column alone, to leave its rows out of their folds, 03b reads that column alone
+  when it draws a gold slice across the fold
+  ([`0033`](../decisions/0033-a-gold-slice-drawn-across-the-test-fold.md)), and
+  `10_final_fit.py` takes it as training rows for the model that ships, once its reading is
+  kept ([`0028`](../decisions/0028-the-model-that-ships-is-fitted-on-every-fold.md));
 - every access is appended to `data/reports/test_access.log` with a timestamp;
 - if the count exceeds two, `09_evaluate.py` prints that count next to the metric.
 

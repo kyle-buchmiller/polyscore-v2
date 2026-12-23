@@ -239,6 +239,13 @@ Draw at random. Adjudicating the files the model found interesting teaches you o
 about the region the model already believed in — that is verification bias, and it is
 how a system becomes confident about what it already thought.
 
+A slice can also be drawn across every band of a run's test fold, where the slices before
+it each cover the contested band of their own run. It is drawn at random within strata of
+the band and the side of the cheap label, in an order whose every prefix is a sample, so it
+can be signed off as far as the analysts got. The contract is stage 03b's in
+[`04-pipeline.md`](./04-pipeline.md#Stage-contracts), and the reasons are in decision
+[`0033`](../decisions/0033-a-gold-slice-drawn-across-the-test-fold.md).
+
 ## How the gold slice is adjudicated
 
 The rubric is estimand §3's sentence and the four labels with their worked edges. The
