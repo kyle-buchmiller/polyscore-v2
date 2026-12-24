@@ -279,8 +279,11 @@ only access.
   and holds nothing malicious: a vendor program with other vendor programs joined after it,
   or with a block of unreadable bytes that no code reaches. Seventeen such files were signed
   off `benign` on the first two slices
-  ([`0035`](../decisions/0035-the-content-rule-goes-onto-the-first-slice.md)). Open:
-  whether they stay `benign`, or leave it because a clean file has not been tampered with.
+  ([`0035`](../decisions/0035-the-content-rule-goes-onto-the-first-slice.md)). The question
+  was whether they stay `benign`, or leave it because a clean file has not been tampered
+  with. **Answered 2026-12-24**
+  ([`0036`](../decisions/0036-an-altered-file-with-nothing-malicious-stays-benign.md)):
+  they stay `benign`. Alteration alone moves no label.
 - **Two slices in one reading.** Each slice, and each part of one, is read by itself, with
   its own draw, its own weights and its own log. **Answered 2026-12-23**
   ([`0034`](../decisions/0034-the-import-and-the-reading-of-a-fold-slice.md)): slices are

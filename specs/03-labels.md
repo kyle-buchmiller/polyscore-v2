@@ -300,7 +300,9 @@ concluded beside the label, and what the label rests on, and the import keeps bo
   owner of a machine would not choose to run or keep it, and it may be the store another
   running program reads the code from. A clean file was born clean and has not been altered
   to hold such code. Where the analyst recorded such a file `undecidable` or `benign`, under
-  the conventions above, the sign-off makes it `malicious`.
+  the conventions above, the sign-off makes it `malicious`. Alteration alone moves no label:
+  a file that was altered and holds nothing malicious keeps the label its content earns
+  ([`0036`](../decisions/0036-an-altered-file-with-nothing-malicious-stays-benign.md)).
 - **A label given to a file that does not run as it is stands.** The file keeps the label
   its analyst gave it.
 - **A copy takes its twin's verdict when every code section equals the twin's.** The twin
@@ -312,5 +314,6 @@ The slice of run `forced-c` was signed off on 2026-12-01, before these rules, wi
 verdict as recorded. The first rule went onto it on 2026-12-23 as a dated revision
 ([`0035`](../decisions/0035-the-content-rule-goes-onto-the-first-slice.md)): 29 of its 35
 `undecidable` files hold code their reports read as malicious and are `malicious`, and six
-stay `undecidable`. Whether a file that was altered, with nothing malicious in it, stays
-`benign` is open ([`99`](./99-open-questions.md#Blocking-a-real-model)).
+stay `undecidable`. A file that was altered, with nothing malicious in it, stays `benign`:
+the seventeen such files on the first two slices keep their label
+([`0036`](../decisions/0036-an-altered-file-with-nothing-malicious-stays-benign.md)).
