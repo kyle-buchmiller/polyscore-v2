@@ -578,3 +578,77 @@ and in no commit. The stage fitted nothing and read no label.
   [14](./14-bundle.md#What-a-scorer-has-to-settle). None is measured.
 - **The 200 golden input rows are rows of training files.** They carry the columns' values
   and the scores, and no hash, label or content of a file.
+
+**The part of the second slice inside the fold, 2026-12-23.** The slice of run `pool-a` was
+drawn across the pool's dates, and 52 of its 200 files are test rows of `pool-e`. They were
+signed off as a part under the four rules of
+[0032](../decisions/0032-a-gold-slice-can-be-signed-off-in-part.md): 35 `malicious`, 10
+`benign`, 4 `unwanted` and 3 `undecidable`, with 6 labels resting on content, 3 on a twin
+and 1 on a third reader. Stage 07c read the part once, from the scores the second opening
+kept, with no opening of the fold. The reading that decides sets `malicious` and `unwanted`
+(39 files, 32 programs) against `benign` (10 files, 10 programs). A program is the
+adjudicator's group here, the only key these files have.
+
+| AUC against gold | Reading | Over files | Over programs |
+|---|---|---|---|
+| Count at T | 0.543 | 0.300 to 0.781 | 0.299 to 0.782 |
+| Incumbent | 0.535 | 0.279 to 0.793 | 0.276 to 0.787 |
+| (b) | 0.833 | 0.679 to 0.959 | 0.647 to 0.957 |
+| (b_refit) | 0.835 | 0.666 to 0.968 | 0.645 to 0.965 |
+| (c) | 0.792 | 0.632 to 0.926 | 0.610 to 0.930 |
+| (c_refit) | 0.785 | 0.631 to 0.918 | 0.620 to 0.912 |
+
+| (c_refit) less | Gap | Over files | Over programs |
+|---|---|---|---|
+| the count | +0.242 | +0.029 to +0.470 | +0.014 to +0.476 |
+| the incumbent | +0.250 | +0.015 to +0.486 | +0.009 to +0.491 |
+
+- **Both leads are clear of zero, on ten benign files.** The count and the incumbent read
+  near a coin's toss on this part, and every model reads above them. The intervals are
+  wide: 49 files decide the reading.
+- **A part speaks for its own files.** It is not a reading of the slice, nor of the band it
+  was drawn from, and it is not pooled with the first slice
+  ([0034](../decisions/0034-the-import-and-the-reading-of-a-fold-slice.md)).
+
+**The first slice under the content rule, 2026-12-23.** The rule that a file holding
+malicious code is `malicious` whether or not the code can run went onto the slice of
+`forced-c` as a dated revision
+([0035](../decisions/0035-the-content-rule-goes-onto-the-first-slice.md)). Of its 35
+`undecidable` files, 29 hold code their reports read as malicious and are now `malicious`.
+The slice holds 106 `malicious`, 69 `unwanted`, 19 `benign` and 6 `undecidable` files. These
+are the figures of its twenty-second look, of 2026-12-24: adjudicated `malicious` and
+`unwanted` (175 files, 51 programs) against adjudicated `benign` (19 files, 9 programs), on
+the scores of the second opening, with programs joined by the three keys of the nineteenth
+look.
+
+| AUC against gold | Reading | Over files | Over programs |
+|---|---|---|---|
+| Count at T | 0.756 | 0.647 to 0.847 | 0.531 to 0.858 |
+| Incumbent | 0.685 | 0.568 to 0.786 | 0.401 to 0.827 |
+| (b) | 0.835 | 0.741 to 0.912 | 0.565 to 0.923 |
+| (b_refit) | 0.847 | 0.760 to 0.919 | 0.619 to 0.931 |
+| (c) | 0.839 | 0.741 to 0.913 | 0.642 to 0.909 |
+| (c_refit) | 0.841 | 0.754 to 0.910 | 0.643 to 0.923 |
+
+| (c_refit) less | Gap | Over files | Over programs |
+|---|---|---|---|
+| the count | +0.085 | −0.029 to +0.210 | −0.076 to +0.276 |
+| the incumbent | +0.156 | +0.034 to +0.289 | +0.008 to +0.412 |
+
+- **The revision moved the reading little, and against the models.** `(c_refit)` reads 0.841
+  where it read 0.846. The count rises from 0.742 to 0.756 and the incumbent from 0.645 to
+  0.685, so the lead over the count falls from +0.104 to +0.085 and the lead over the
+  incumbent from +0.201 to +0.156.
+- **What the leads support has not changed.** The lead over the incumbent is clear of zero
+  under both kinds of interval, by 0.008 over programs. The lead over the count is not:
+  both of its intervals reach zero.
+- **The side readings moved the same way.** With `unwanted` left out, 106 files against 19,
+  `(c_refit)` reads 0.837 where the count reads 0.733 and the incumbent 0.643. With
+  `unwanted` counted as `benign` it reads 0.630 against 0.549, and on `malicious` against
+  `unwanted` alone 0.525 against 0.455.
+- **The twenty-first look is not quoted.** It read the revised labels on 2026-12-23 without
+  the source of the header build ids, and joined 67 programs by two keys. Its readings and
+  its intervals over files are the ones above, and its intervals over programs are set
+  aside.
+- **The tables above keep their figures.** They are readings of the labels as they were
+  signed off on 2026-12-01.

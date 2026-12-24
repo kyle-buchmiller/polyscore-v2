@@ -293,11 +293,14 @@ the label of record and never an analyst's report. The table can carry what the 
 concluded beside the label, and what the label rests on, and the import keeps both
 ([`04-pipeline.md`](./04-pipeline.md#Stage-contracts), 03c).
 
-- **Intact malicious code is `malicious` whether or not the file starts.** A file does not
-  stop being malicious because it cannot start. An informed owner of a machine would not
-  choose to run it, and it may be the store another running program reads the code from.
-  Where the analyst recorded such a file `undecidable`, under the convention above, the
-  sign-off makes it `malicious`.
+- **Malicious code is `malicious` whether or not it can run.** A file that holds code its
+  analysis read as malicious does not stop being malicious because it cannot start, or
+  because it starts a clean program and no path reaches the code
+  ([`0035`](../decisions/0035-the-content-rule-goes-onto-the-first-slice.md)). An informed
+  owner of a machine would not choose to run or keep it, and it may be the store another
+  running program reads the code from. A clean file was born clean and has not been altered
+  to hold such code. Where the analyst recorded such a file `undecidable` or `benign`, under
+  the conventions above, the sign-off makes it `malicious`.
 - **A label given to a file that does not run as it is stands.** The file keeps the label
   its analyst gave it.
 - **A copy takes its twin's verdict when every code section equals the twin's.** The twin
@@ -306,5 +309,8 @@ concluded beside the label, and what the label rests on, and the import keeps bo
   analyst, a third reads the file, and its verdict is the label of record.
 
 The slice of run `forced-c` was signed off on 2026-12-01, before these rules, with every
-verdict as recorded. It is not revised, and whether the first rule is applied to it is open
-([`99`](./99-open-questions.md#Blocking-a-real-model)).
+verdict as recorded. The first rule went onto it on 2026-12-23 as a dated revision
+([`0035`](../decisions/0035-the-content-rule-goes-onto-the-first-slice.md)): 29 of its 35
+`undecidable` files hold code their reports read as malicious and are `malicious`, and six
+stay `undecidable`. Whether a file that was altered, with nothing malicious in it, stays
+`benign` is open ([`99`](./99-open-questions.md#Blocking-a-real-model)).

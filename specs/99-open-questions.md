@@ -225,6 +225,8 @@ only access.
 - **Files that cannot start.** 34 of the 200 gold files, 0.167 of the band, are pieces cut
   from larger files or truncated programs, `undecidable` by the rubric. The byte reader
   calls 30 of them undecided and keeps them, so they train today under the cheap label.
+  Since the revision of 2026-12-23 the gold table labels 29 of them `malicious` by their
+  content ([`0035`](../decisions/0035-the-content-rule-goes-onto-the-first-slice.md)).
   Open: whether the frame keeps them, and which label they carry if it does.
 - **Files or programs as the unit.** Two programs hold 72 of the 100 gold files whose
   detections grew, and three programs carry the size of the models' deficit against gold.
@@ -267,9 +269,18 @@ only access.
   malicious code is `malicious` whether or not it starts
   ([`0032`](../decisions/0032-a-gold-slice-can-be-signed-off-in-part.md)). The slice of
   `forced-c` was signed off on 2026-12-01 under the convention before it, its 34 files that
-  cannot start recorded `undecidable`, and it was not revised. Open: whether the rule is
-  applied to that slice. It would be a dated revision of its verdicts and one more logged
-  look at it, and until it is settled the two slices do not carry the same label rule.
+  cannot start recorded `undecidable`. **Answered 2026-12-23**
+  ([`0035`](../decisions/0035-the-content-rule-goes-onto-the-first-slice.md)): the rule is
+  applied to that slice as a dated revision, 29 of its files became `malicious`, and the two
+  slices carry the same label rule. The rule also covers a file that starts a clean program
+  and carries malicious code no path reaches.
+- **A file altered without malicious code.** The content rule makes a file `malicious` when
+  it holds malicious code, reached or not. It does not say what a file is that was altered
+  and holds nothing malicious: a vendor program with other vendor programs joined after it,
+  or with a block of unreadable bytes that no code reaches. Seventeen such files were signed
+  off `benign` on the first two slices
+  ([`0035`](../decisions/0035-the-content-rule-goes-onto-the-first-slice.md)). Open:
+  whether they stay `benign`, or leave it because a clean file has not been tampered with.
 - **Two slices in one reading.** Each slice, and each part of one, is read by itself, with
   its own draw, its own weights and its own log. **Answered 2026-12-23**
   ([`0034`](../decisions/0034-the-import-and-the-reading-of-a-fold-slice.md)): slices are

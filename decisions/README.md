@@ -62,3 +62,4 @@ than one that records being right.
 | [0032](./0032-a-gold-slice-can-be-signed-off-in-part.md) | A gold slice can be signed off in part, and malicious content decides the label (amends 0026) | Accepted |
 | [0033](./0033-a-gold-slice-drawn-across-the-test-fold.md) | A gold slice is drawn across the test fold, every band, in an order whose every prefix is a sample | Accepted |
 | [0034](./0034-the-import-and-the-reading-of-a-fold-slice.md) | A gold slice drawn across a fold gets its weights at the sign-off, and is read by itself in scopes | Accepted |
+| [0035](./0035-the-content-rule-goes-onto-the-first-slice.md) | The content rule covers the first slice, and carried malicious code is not benign (amends 0032) | Accepted |
