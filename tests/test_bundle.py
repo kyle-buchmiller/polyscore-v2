@@ -127,16 +127,21 @@ def test_a_file_alone_keeps_its_rich_header(made):
     assert alone[at] == 0.0
 
 
-def test_an_elf_leaves_the_signature_and_static_groups_empty(made):
+@pytest.mark.parametrize("family", ["elf", "macho"])
+def test_a_file_that_is_not_a_pe_leaves_the_signature_and_static_groups_empty(made, family):
     main = made.models["main"]
     groups = np.array([bundles.group_of(c) for c in main.columns])
-    elf, _ = made.row(evidence("elf-split"))
+    other, _ = made.row(evidence(f"{family}-split"))
     pe, _ = made.row(evidence("pe-unsigned-split"))
     blank = np.isin(groups, ["signature", "static"])
-    assert np.isnan(elf[blank]).all() and not np.isnan(elf[groups == "engine"]).any()
-    assert not bundles.differing(elf[~blank], pe[~blank]).any()      # the same scan reads the same
+    assert np.isnan(other[blank]).all() and not np.isnan(other[groups == "engine"]).any()
+    assert not bundles.differing(other[~blank], pe[~blank]).any()      # the same scan reads the same
+
+
+def test_a_family_the_bundle_does_not_route_is_refused(made):
+    assert set(made.manifest["file_families"]) == {"pe", "elf", "macho"}
     with pytest.raises(KeyError):
-        made.row({**evidence("elf-split"), "file_family": "macho"})
+        made.row({**evidence("elf-split"), "file_family": "apk"})
 
 
 def test_an_engine_without_a_column_is_left_out_of_the_row(made):

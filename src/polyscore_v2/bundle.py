@@ -38,7 +38,7 @@ GROUPS = ("engine", "summary", "signature", "static")
 SUMMARY = ("n_responded", "n_definite", "n_malicious", "n_benign", "n_unknown", "m", "m_defined",
            "malicious_share_responded", *features.FAMILY_FEATURES)
 #: File family -> the column groups a file of that family leaves empty.
-FILE_FAMILIES = {"pe": (), "elf": ("signature", "static")}
+FILE_FAMILIES = {"pe": (), "elf": ("signature", "static"), "macho": ("signature", "static")}
 #: What the stored lief result gave training; every other lief field came from the byte read.
 STORED_LIEF = ("has_nx", "is_pie", "virtual_size")
 #: How far a second implementation may sit from a golden case. see specs/14-bundle.md § Golden cases
@@ -517,6 +517,9 @@ def golden_evidence(keys: Sequence[str]) -> list[tuple[str, str, dict]]:
     elf = {"exiftool": {"filetype": "ELF executable"},
            "lief": {"has_nx": True, "is_pie": True, "virtual_size": 40960},
            "scan": {"mimetype": {"extended": "ELF 64-bit LSB pie executable, x86-64, dynamically linked"}}}
+    macho = {"exiftool": {"filetype": "Mach-O executable"},
+             "lief": {"has_nx": True, "is_pie": True, "virtual_size": 4294983680},
+             "scan": {"mimetype": {"extended": "Mach-O 64-bit x86_64 executable"}}}
     packed = _pe(sections=(("UPX0", 0.0, 0, 0x20000), ("UPX1", 7.93, 0x9000, 0x9000),
                            (".rsrc", 4.1, 0x800, 0x800)),
                  imports=("LoadLibraryA", "GetProcAddress", "VirtualAllocEx", "WriteProcessMemory",
@@ -530,6 +533,8 @@ def golden_evidence(keys: Sequence[str]) -> list[tuple[str, str, dict]]:
          file(_INSIDE, [], _pe(), check=unsigned_check)),
         ("elf-split", "an ELF: engine columns as for a PE, signature and static groups empty",
          file(_INSIDE, _scan(keys, half, fams), elf, family="elf")),
+        ("macho-split", "a Mach-O: the same empty groups as an ELF, whatever its tool results hold",
+         file(_INSIDE, _scan(keys, half, fams), macho, family="macho")),
         ("pe-engine-answers-unknown",
          "engines that answer without a verdict count as answered, not as definite",
          file(_INSIDE, _scan(keys, [None if i % 3 == 0 else i % 3 == 1 for i in range(n)], fams), _pe(),

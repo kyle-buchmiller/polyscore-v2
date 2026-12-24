@@ -129,7 +129,7 @@ cases carry.
 
 | Field | What it is | Read by |
 |---|---|---|
-| `file_family` | `pe` or `elf` | the routing in `file_families` |
+| `file_family` | `pe`, `elf` or `macho` | the routing in `file_families` |
 | `scoring_moment` | when the scan being scored was made, UTC | eight columns: whether a signature was valid then or had lapsed, whether its certificate had expired, the certificate's age and time left, the age of the compile date and whether it lies in the future, and the vendor-claim column that reads the valid-signature column |
 | `size` | the file's size in bytes | the size and tail columns |
 | `assertions` | one entry per engine that answered the scan. `verdict` is true for malicious, false for benign and null for an answer with no verdict. `malware_family` is the engine's family name | the engine and summary groups |
@@ -210,20 +210,24 @@ can miss:
   the certificate the first signer names by issuer and serial number.
 
 **File families.** For a family, the groups listed under `empty_groups` are NaN in every
-column, whatever the evidence holds. For `elf` those are the signature and static groups,
-all 157 columns, the size and file-type columns among them: that is the row the ELF
-stand-in of [13](./13-rescan-pool.md#Pool-runs) was read on.
+column, whatever the evidence holds. For `elf` and `macho` those are the signature and
+static groups, all 157 columns, the size and file-type columns among them: that is the row
+the ELF stand-in of [13](./13-rescan-pool.md#Pool-runs) was read on. Such a file is scored on
+what the engines said and nothing else. No labelled ELF or Mach-O file has been read, so a
+route says that a file can be scored, not how well. Whether a scorer uses it is the
+scorer's rule.
 
 ## Golden cases
 
 Two files of cases, both replayed by the export through the files as written.
 
 `golden/evidence.jsonl` holds made-up files, one per state a second implementation has to
-get right: a PE no engine has answered, an ELF, an engine that answers without a verdict, an
-engine with no column, each signature state, a missing tool result, packed sections, odd
-compile dates. Each case carries the evidence, the input row, the two engine counts, the raw
-score and the default calibrator's probability. The engines' display names are derived from
-the model's own keys when the bundle is written, so no engine is named in this repo.
+get right: a PE no engine has answered, an ELF, a Mach-O, an engine that answers without a
+verdict, an engine with no column, each signature state, a missing tool result, packed
+sections, odd compile dates. Each case carries the evidence, the input row, the two engine
+counts, the raw score and the default calibrator's probability. The engines' display names
+are derived from the model's own keys when the bundle is written, so no engine is named in
+this repo.
 
 `golden/inputs.jsonl` holds input rows of training files with the raw score and probability
 each must give. They test the loader, the model and the calibrator on realistic rows
